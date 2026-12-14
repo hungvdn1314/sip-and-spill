@@ -1,0 +1,619 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { WifiOff, X } from 'lucide-react';
+import { CHEERS_COOLDOWN_MS } from '../../shared/constants';
+import type {
+  AvatarId,
+  CheersEvent,
+  GameAction,
+  GameId,
+  MoodId,
+  RoomSnapshot,
+  StartGameOptions
+} from '../../shared/types';
+import { normalizeRoomCode, validateNickname } from '../../shared/validation';
+import { CheersOverlay } from './components/CheersOverlay';
+import { GameStage } from './components/GameStage';
+import { HostControlsModal } from './components/HostControlsModal';
+import { JoinRoomModal } from './components/JoinRoomModal';
+import { LandingView } from './components/LandingView';
+import { LobbyView } from './components/LobbyView';
+import { PartyDock } from './components/PartyDock';
+import { PartyFeedDrawer } from './components/PartyFeedDrawer';
+import { PlayersDrawer } from './components/PlayersDrawer';
+import { ShareDrawer } from './components/ShareDrawer';
+import { TopBar } from './components/TopBar';
+import {
+  clearSession,
+  extractRoomCodeFromLocation,
+  getLastSession,
+  loadProfile,
+  loadSession,
+  saveProfile,
+  saveSession,
+  type SavedSession,
+  updateBrowserRoomUrl
+} from './lib/session';
+import { wsClient, type WsStatus } from './lib/wsClient';
+
+interface CreateRoomResponse {
+  roomCode: string;
+  playerId: string;
+  sessionToken: string;
+  room: RoomSnapshot;
+  error?: string;
+}
+
+export function App() {
+  const initialProfile = useRef(loadProfile());
+  const initialUrlCode = useRef(extractRoomCodeFromLocation());
+
+  const [nickname, setNickname] = useState(initialProfile.current.nickname);
+  const [avatarId, setAvatarId] = useState<AvatarId>(initialProfile.current.avatarId);
+
+  const [room, setRoom] = useState<RoomSnapshot | null>(null);
+  const [myPlayerId, setMyPlayerId] = useState<string | null>(null);
+  const [wsStatus, setWsStatus] = useState<WsStatus>('disconnected');
+
+  const [savedSession, setSavedSession] = useState<SavedSession | null>(() => {
+    if (initialUrlCode.current) {
+      return loadSession(initialUrlCode.current);
+    }
+    return getLastSession();
+  });
+
+  const [creating, setCreating] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const [joinModalOpen, setJoinModalOpen] = useState<boolean>(() => {
+    const code = initialUrlCode.current;
+    return Boolean(code && !loadSession(code));
+  });
+  const [joinInitialCode, setJoinInitialCode] = useState<string>(
+    initialUrlCode.current ?? ''
+  );
+
+  const [landingError, setLandingError] = useState<string | null>(null);
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+
+  const [feedOpen, setFeedOpen] = useState(false);
+  const [playersOpen, setPlayersOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [hostControlsOpen, setHostControlsOpen] = useState(false);
+
+  const [activeCheers, setActiveCheers] = useState<CheersEvent | null>(null);
+  const [cheersCooling, setCheersCooling] = useState(false);
+  const [lastSeenFeedId, setLastSeenFeedId] = useState<string | null>(null);
+
+  const activeSessionRef = useRef<SavedSession | null>(null);
+  const pendingJoinCodeRef = useRef<string | null>(null);
+  const nicknameRef = useRef(nickname);
+  const avatarIdRef = useRef(avatarId);
+  nicknameRef.current = nickname;
+  avatarIdRef.current = avatarId;
+  const cheersHideTimerRef = useRef<number | null>(null);
+  const cheersCooldownTimerRef = useRef<number | null>(null);
+  const bannerTimerRef = useRef<number | null>(null);
+
+  const showBannerError = useCallback((message: string) => {
+    setBannerError(message);
+    if (bannerTimerRef.current !== null) {
+      window.clearTimeout(bannerTimerRef.current);
+    }
+    bannerTimerRef.current = window.setTimeout(() => {
+      setBannerError(null);
+      bannerTimerRef.current = null;
+    }, 4500);
+  }, []);
+
+  const handleNicknameChange = useCallback(
+    (value: string) => {
+      setNickname(value);
+      setLandingError(null);
+      setJoinError(null);
+      saveProfile({ nickname: value, avatarId });
+    },
+    [avatarId]
+  );
+
+  const handleAvatarChange = useCallback(
+    (value: AvatarId) => {
+      setAvatarId(value);
+      saveProfile({ nickname, avatarId: value });
+    },
+    [nickname]
+  );
+
+  const resetToLanding = useCallback((clearRoomCode?: string) => {
+    if (clearRoomCode) {
+      clearSession(clearRoomCode);
+    }
+    activeSessionRef.current = null;
+    pendingJoinCodeRef.current = null;
+    wsClient.disconnect();
+    setRoom(null);
+    setMyPlayerId(null);
+    setFeedOpen(false);
+    setPlayersOpen(false);
+    setShareOpen(false);
+    setHostControlsOpen(false);
+    setJoining(false);
+    setCreating(false);
+    setSavedSession(getLastSession());
+    updateBrowserRoomUrl(null);
+  }, []);
+
+  const startRejoin = useCallback((session: SavedSession) => {
+    wsClient.disconnect();
+    activeSessionRef.current = session;
+    pendingJoinCodeRef.current = null;
+    setMyPlayerId(session.playerId);
+    wsClient.clearPendingQueue();
+    wsClient.send({
+      type: 'room:rejoin',
+      roomCode: session.roomCode,
+      playerId: session.playerId,
+      sessionToken: session.sessionToken
+    });
+    wsClient.connect();
+  }, []);
+
+  useEffect(() => {
+    const unsubStatus = wsClient.onStatusChange(setWsStatus);
+
+    const unsubOpen = wsClient.onOpen(() => {
+      const currentSession = activeSessionRef.current;
+      if (currentSession) {
+        wsClient.clearPendingQueue();
+        wsClient.send({
+          type: 'room:rejoin',
+          roomCode: currentSession.roomCode,
+          playerId: currentSession.playerId,
+          sessionToken: currentSession.sessionToken
+        });
+      }
+    });
+
+    const unsubMessage = wsClient.onMessage((msg) => {
+      switch (msg.type) {
+        case 'room:welcome': {
+          const meInRoom = msg.room.players.find((p) => p.id === msg.playerId);
+          const nextSession: SavedSession = {
+            roomCode: msg.room.code,
+            playerId: msg.playerId,
+            sessionToken: msg.sessionToken,
+            nickname: meInRoom?.nickname ?? nicknameRef.current.trim(),
+            avatarId: meInRoom?.avatarId ?? avatarIdRef.current
+          };
+          saveSession(nextSession);
+          activeSessionRef.current = nextSession;
+          pendingJoinCodeRef.current = null;
+
+          setSavedSession(nextSession);
+          setMyPlayerId(msg.playerId);
+          setRoom(msg.room);
+          setLastSeenFeedId(msg.room.feed[msg.room.feed.length - 1]?.id ?? null);
+          setJoinModalOpen(false);
+          setJoining(false);
+          setJoinError(null);
+          setLandingError(null);
+          updateBrowserRoomUrl(msg.room.code);
+          break;
+        }
+
+        case 'room:state': {
+          setRoom((prev) => {
+            if (
+              prev &&
+              prev.code === msg.room.code &&
+              msg.room.stateVersion < prev.stateVersion
+            ) {
+              return prev;
+            }
+            return msg.room;
+          });
+          break;
+        }
+
+        case 'party:cheers_burst': {
+          setActiveCheers(msg.cheers);
+          if (cheersHideTimerRef.current !== null) {
+            window.clearTimeout(cheersHideTimerRef.current);
+          }
+          cheersHideTimerRef.current = window.setTimeout(() => {
+            setActiveCheers(null);
+            cheersHideTimerRef.current = null;
+          }, 2600);
+          break;
+        }
+
+        case 'room:kicked': {
+          const code = activeSessionRef.current?.roomCode;
+          resetToLanding(code);
+          showBannerError(msg.reason || 'Bạn đã được mời khỏi bàn tiệc.');
+          break;
+        }
+
+        case 'error': {
+          if (pendingJoinCodeRef.current) {
+            pendingJoinCodeRef.current = null;
+            setJoining(false);
+            setJoinError(msg.message);
+            wsClient.disconnect();
+            return;
+          }
+
+          if (
+            (msg.code === 'SESSION_EXPIRED' || msg.code === 'ROOM_NOT_FOUND') &&
+            activeSessionRef.current
+          ) {
+            const failedCode = activeSessionRef.current.roomCode;
+            resetToLanding(failedCode);
+            if (msg.code === 'SESSION_EXPIRED') {
+              setJoinInitialCode(failedCode);
+              setJoinModalOpen(true);
+              setJoinError('Phiên cũ đã hết hạn, bạn nhập tên để vào lại bàn nhé.');
+            } else {
+              showBannerError('Bàn tiệc này không còn hoạt động.');
+            }
+            return;
+          }
+
+          showBannerError(msg.message);
+          break;
+        }
+
+        case 'pong':
+          break;
+      }
+    });
+
+    // Auto-rejoin if opened directly via /room/CODE or /?room=CODE with saved session
+    const urlCode = initialUrlCode.current;
+    if (urlCode) {
+      const existing = loadSession(urlCode);
+      if (existing) {
+        startRejoin(existing);
+      }
+    }
+
+    return () => {
+      unsubStatus();
+      unsubOpen();
+      unsubMessage();
+      wsClient.disconnect();
+      if (cheersHideTimerRef.current !== null) {
+        window.clearTimeout(cheersHideTimerRef.current);
+      }
+      if (cheersCooldownTimerRef.current !== null) {
+        window.clearTimeout(cheersCooldownTimerRef.current);
+      }
+      if (bannerTimerRef.current !== null) {
+        window.clearTimeout(bannerTimerRef.current);
+      }
+    };
+  }, [resetToLanding, showBannerError, startRejoin]);
+
+  useEffect(() => {
+    if (feedOpen && room) {
+      setLastSeenFeedId(room.feed[room.feed.length - 1]?.id ?? null);
+    }
+  }, [feedOpen, room]);
+
+  useEffect(() => {
+    if (room || !savedSession || initialUrlCode.current) return;
+    let active = true;
+    fetch(`/api/rooms/${encodeURIComponent(savedSession.roomCode)}`, {
+      cache: 'no-store'
+    })
+      .then((res) => {
+        if (!active) return;
+        if (res.status === 404) {
+          clearSession(savedSession.roomCode);
+          setSavedSession(null);
+        }
+      })
+      .catch(() => {
+        // Ignore network check error
+      });
+    return () => {
+      active = false;
+    };
+  }, [room, savedSession]);
+
+  const handleCreateRoom = async () => {
+    const check = validateNickname(nickname);
+    if (!check.ok) {
+      setLandingError(check.error);
+      return;
+    }
+
+    setCreating(true);
+    setLandingError(null);
+    try {
+      const res = await fetch('/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nickname: check.value, avatarId })
+      });
+      const data = (await res.json()) as CreateRoomResponse;
+      if (!res.ok) {
+        setLandingError(data.error ?? 'Không thể mở bàn lúc này. Thử lại nhé.');
+        setCreating(false);
+        return;
+      }
+
+      const session: SavedSession = {
+        roomCode: data.roomCode,
+        playerId: data.playerId,
+        sessionToken: data.sessionToken,
+        nickname: check.value,
+        avatarId
+      };
+      saveSession(session);
+      setSavedSession(session);
+      setRoom(data.room);
+      setMyPlayerId(data.playerId);
+      setLastSeenFeedId(data.room.feed[data.room.feed.length - 1]?.id ?? null);
+      updateBrowserRoomUrl(data.roomCode);
+      setCreating(false);
+      startRejoin(session);
+    } catch {
+      setLandingError('Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.');
+      setCreating(false);
+    }
+  };
+
+  const handleJoinRoom = (rawCode: string) => {
+    const check = validateNickname(nickname);
+    if (!check.ok) {
+      setJoinError(check.error);
+      return;
+    }
+    const code = normalizeRoomCode(rawCode);
+    setJoining(true);
+    setJoinError(null);
+    activeSessionRef.current = null;
+    pendingJoinCodeRef.current = code;
+    wsClient.clearPendingQueue();
+    wsClient.send({
+      type: 'room:join',
+      roomCode: code,
+      nickname: check.value,
+      avatarId
+    });
+    wsClient.connect();
+  };
+
+  const handleLeaveRoom = () => {
+    const currentCode = room?.code ?? activeSessionRef.current?.roomCode;
+    wsClient.send({ type: 'room:leave' });
+    resetToLanding(currentCode);
+  };
+
+  const handleCheers = () => {
+    if (cheersCooling) return;
+    wsClient.send({ type: 'party:cheers' });
+    setCheersCooling(true);
+    if (cheersCooldownTimerRef.current !== null) {
+      window.clearTimeout(cheersCooldownTimerRef.current);
+    }
+    cheersCooldownTimerRef.current = window.setTimeout(() => {
+      setCheersCooling(false);
+      cheersCooldownTimerRef.current = null;
+    }, CHEERS_COOLDOWN_MS);
+  };
+
+  const handleAddSip = (delta: 1 | 2) => {
+    wsClient.send({ type: 'party:add_sip', delta });
+  };
+
+  const handleShout = (message: string) => {
+    wsClient.send({ type: 'party:shout', message });
+  };
+
+  const handleSetMood = (mood: MoodId | null) => {
+    wsClient.send({ type: 'party:set_mood', mood });
+  };
+
+  const handleStartGame = (
+    gameId: GameId,
+    options?: StartGameOptions
+  ) => {
+    wsClient.send({ type: 'host:start_game', gameId, options });
+  };
+
+  const handleGameAction = (action: GameAction) => {
+    wsClient.send({ type: 'game:action', action });
+  };
+
+  const handleNextTurn = () => {
+    wsClient.send({ type: 'host:next_turn' });
+  };
+
+  const handleReplayGame = () => {
+    wsClient.send({ type: 'host:replay_game' });
+  };
+
+  const handleEndToLobby = () => {
+    wsClient.send({ type: 'host:end_to_lobby' });
+  };
+
+  const handleKickPlayer = (targetPlayerId: string) => {
+    wsClient.send({ type: 'host:kick', targetPlayerId });
+  };
+
+  const handleTransferHost = (targetPlayerId: string) => {
+    wsClient.send({ type: 'host:transfer_host', targetPlayerId });
+  };
+
+  const me = room && myPlayerId ? room.players.find((p) => p.id === myPlayerId) ?? null : null;
+  const unreadFeedCount = (() => {
+    if (!room || room.feed.length === 0) return 0;
+    if (!lastSeenFeedId) return room.feed.length;
+    const seenIdx = room.feed.findIndex((item) => item.id === lastSeenFeedId);
+    if (seenIdx === -1) return room.feed.length;
+    return Math.max(0, room.feed.length - 1 - seenIdx);
+  })();
+
+  return (
+    <div className="app-shell">
+      {room && me && (
+        <TopBar
+          roomCode={room.code}
+          playerCount={room.players.length}
+          wsStatus={wsStatus}
+          isHost={me.isHost}
+          onOpenShare={() => setShareOpen(true)}
+          onOpenPlayers={() => setPlayersOpen(true)}
+          onOpenHostControls={() => setHostControlsOpen(true)}
+        />
+      )}
+
+      <CheersOverlay cheers={activeCheers} />
+
+      <main className={`main-stage ${room && me ? 'main-stage--in-room' : ''}`}>
+        {room && wsStatus === 'reconnecting' && (
+          <div className="toast-banner toast-banner--info" role="status">
+            <span className="row-wrap" style={{ gap: 8 }}>
+              <WifiOff size={16} aria-hidden="true" />
+              <span>Đang kết nối lại với bàn tiệc...</span>
+            </span>
+          </div>
+        )}
+
+        {bannerError && (
+          <div className="toast-banner" role="alert">
+            <span>{bannerError}</span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              onClick={() => setBannerError(null)}
+              aria-label="Đóng thông báo lỗi"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {!room || !me ? (
+          <LandingView
+            nickname={nickname}
+            avatarId={avatarId}
+            creating={creating}
+            error={landingError}
+            savedSession={savedSession}
+            isJoinModalOpen={joinModalOpen}
+            onNicknameChange={handleNicknameChange}
+            onAvatarChange={handleAvatarChange}
+            onCreateRoom={handleCreateRoom}
+            onOpenJoinModal={() => {
+              setJoinError(null);
+              setJoinModalOpen(true);
+            }}
+            onResumeSession={startRejoin}
+            onDismissSession={(code) => {
+              clearSession(code);
+              setSavedSession(null);
+            }}
+          />
+        ) : room.phase === 'lobby' ? (
+          <LobbyView
+            room={room}
+            me={me}
+            isHost={me.isHost}
+            onStartGame={handleStartGame}
+            onOpenShare={() => setShareOpen(true)}
+            onOpenPlayers={() => setPlayersOpen(true)}
+          />
+        ) : (
+          <GameStage
+            room={room}
+            me={me}
+            isHost={me.isHost}
+            onGameAction={handleGameAction}
+            onNextTurn={handleNextTurn}
+            onReplayGame={handleReplayGame}
+            onEndToLobby={handleEndToLobby}
+            onSwitchGame={(gameId) => handleStartGame(gameId)}
+          />
+        )}
+      </main>
+
+      {room && me && (
+        <PartyDock
+          cheersCooling={cheersCooling}
+          unreadFeedCount={unreadFeedCount}
+          onCheers={handleCheers}
+          onAddSip={() => handleAddSip(1)}
+          onOpenFeed={() => setFeedOpen(true)}
+          onOpenShare={() => setShareOpen(true)}
+        />
+      )}
+
+      <JoinRoomModal
+        open={joinModalOpen}
+        initialRoomCode={joinInitialCode}
+        nickname={nickname}
+        avatarId={avatarId}
+        joining={joining}
+        error={joinError}
+        onNicknameChange={handleNicknameChange}
+        onAvatarChange={handleAvatarChange}
+        onClose={() => {
+          setJoinModalOpen(false);
+          setJoinError(null);
+          setJoining(false);
+          pendingJoinCodeRef.current = null;
+          if (!activeSessionRef.current) {
+            wsClient.clearPendingQueue();
+            wsClient.disconnect();
+          }
+        }}
+        onSubmitJoin={handleJoinRoom}
+      />
+
+      {room && me && (
+        <>
+          <PartyFeedDrawer
+            open={feedOpen}
+            feed={room.feed}
+            onClose={() => setFeedOpen(false)}
+            onShout={handleShout}
+          />
+
+          <PlayersDrawer
+            open={playersOpen}
+            players={room.players}
+            me={me}
+            isHost={me.isHost}
+            onClose={() => setPlayersOpen(false)}
+            onSetMood={handleSetMood}
+            onAddSip={handleAddSip}
+            onKickPlayer={handleKickPlayer}
+            onTransferHost={handleTransferHost}
+            onLeaveRoom={handleLeaveRoom}
+          />
+
+          <ShareDrawer
+            open={shareOpen}
+            roomCode={room.code}
+            onClose={() => setShareOpen(false)}
+          />
+
+          <HostControlsModal
+            open={hostControlsOpen}
+            room={room}
+            isHost={me.isHost}
+            onClose={() => setHostControlsOpen(false)}
+            onNextTurn={handleNextTurn}
+            onReplayGame={handleReplayGame}
+            onEndToLobby={handleEndToLobby}
+            onSwitchGame={(gameId) => handleStartGame(gameId)}
+            onOpenPlayers={() => setPlayersOpen(true)}
+            onLeaveRoom={handleLeaveRoom}
+          />
+        </>
+      )}
+    </div>
+  );
+}
