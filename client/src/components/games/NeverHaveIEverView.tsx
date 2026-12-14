@@ -78,11 +78,11 @@ export function NeverHaveIEverView({
         style={{
           flexWrap: 'wrap',
           gap: 8,
-          borderColor: isMyTurn ? 'var(--accent-primary)' : 'var(--border-subtle)'
+          borderColor: isMyTurn ? 'var(--accent-border)' : 'var(--border-subtle)'
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <Users size={17} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} aria-hidden="true" />
+          <Users size={17} style={{ color: 'var(--champagne)', flexShrink: 0 }} aria-hidden="true" />
           <span className="font-display" style={{ fontWeight: 700, fontSize: 15 }}>
             {isMyTurn
               ? 'Bạn dẫn câu này'
@@ -123,7 +123,7 @@ export function NeverHaveIEverView({
         </div>
 
         <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-          Chọn thật lòng nhé — bạn có thể đổi lựa chọn trước khi sang câu mới.
+          Chọn thật lòng nhé, bạn có thể đổi lựa chọn trước khi sang câu mới.
         </p>
 
         {canControlTurn && (
@@ -161,12 +161,12 @@ export function NeverHaveIEverView({
                     className="card-elevated"
                     style={{
                       padding: '8px 10px',
-                      borderColor: 'rgba(245, 158, 11, 0.35)',
+                      borderColor: 'var(--accent-border)',
                       fontSize: 13
                     }}
                   >
                     <span style={{ color: 'var(--text-muted)' }}>Xem trước: </span>
-                    <strong style={{ color: 'var(--accent-primary)', overflowWrap: 'anywhere' }}>
+                    <strong style={{ color: 'var(--accent-text)', overflowWrap: 'anywhere' }}>
                       {customPreviewText}
                     </strong>
                   </div>
@@ -249,7 +249,7 @@ export function NeverHaveIEverView({
       <div className="card stack-md">
         <div className="stack-sm">
           <div className="row-between">
-            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--accent-primary)' }}>
+            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--accent-text)' }}>
               Đã uống ({drankPlayers.length})
             </span>
           </div>

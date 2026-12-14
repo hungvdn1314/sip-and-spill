@@ -1,47 +1,109 @@
 :root {
   color-scheme: dark;
 
-  /* Surfaces */
-  --bg-canvas: #120E0D;
-  --bg-surface: #1D1715;
-  --bg-elevated: #29211E;
-  --border-subtle: rgba(250, 243, 234, 0.14);
-  --border-strong: rgba(250, 243, 234, 0.26);
+  /* ========================================================================
+     LAYER 1: PRIMITIVE TOKENS (Midnight Velvet & Ember)
+     ======================================================================== */
+  --p-obsidian-950: #0d0c0f;
+  --p-obsidian-900: #16151b;
+  --p-obsidian-800: #201e26;
+  --p-obsidian-700: #2b2833;
+  --p-obsidian-input: #111015;
 
-  /* Text */
-  --text-primary: #FAF3EA;
-  --text-secondary: #D4C5B4;
-  --text-muted: #9C8B7B;
+  --p-linen-50: #f7f3ec;
+  --p-linen-200: #c7bfb4;
+  --p-linen-400: #9b9287;
 
-  /* Accent & Semantic */
-  --accent-primary: #F59E0B;
-  --accent-hover: #D97706;
-  --accent-subtle: rgba(245, 158, 11, 0.14);
-  --accent-ink: #160F0A;
-  --status-success: #22C55E;
-  --status-danger: #EF4444;
-  --status-info: #38BDF8;
+  --p-ember-600: #e04522;
+  --p-ember-700: #c73717;
+  --p-ember-400: #ff7a59;
+  --p-champagne-200: #f2d2a2;
+
+  --p-ivory-50: #faf4e8;
+  --p-ivory-200: #e8dec9;
+  --p-card-ink: #181513;
+  --p-suit-crimson: #c62828;
+
+  --p-success-500: #22c55e;
+  --p-success-200: #86efac;
+  --p-danger-500: #ef4444;
+  --p-danger-200: #fca5a5;
+  --p-info-500: #38bdf8;
+  --p-info-200: #7dd3fc;
+
+  /* ========================================================================
+     LAYER 2: SEMANTIC TOKENS
+     ======================================================================== */
+  --bg-canvas: var(--p-obsidian-950);
+  --bg-surface: var(--p-obsidian-900);
+  --bg-elevated: var(--p-obsidian-800);
+  --bg-elevated-hover: var(--p-obsidian-700);
+  --bg-input: var(--p-obsidian-input);
+
+  --border-subtle: rgba(247, 243, 236, 0.13);
+  --border-strong: rgba(247, 243, 236, 0.27);
+  --border-rim: rgba(255, 245, 236, 0.09);
+
+  --text-primary: var(--p-linen-50);
+  --text-secondary: var(--p-linen-200);
+  --text-muted: var(--p-linen-400);
+
+  --accent-primary: var(--p-ember-600);
+  --accent-hover: var(--p-ember-700);
+  --accent-text: var(--p-ember-400);
+  --accent-subtle: rgba(224, 69, 34, 0.16);
+  --accent-border: rgba(255, 122, 89, 0.46);
+  --accent-ink: #ffffff;
+  --champagne: var(--p-champagne-200);
+  --champagne-subtle: rgba(242, 210, 162, 0.12);
+  --champagne-border: rgba(242, 210, 162, 0.34);
+
+  --status-success: var(--p-success-500);
+  --status-success-text: var(--p-success-200);
+  --status-danger: var(--p-danger-500);
+  --status-danger-text: var(--p-danger-200);
+  --status-info: var(--p-info-500);
+  --status-info-text: var(--p-info-200);
 
   /* Playing Card */
-  --card-ivory: #F8F1E5;
-  --card-ink: #1B1412;
-  --suit-crimson: #C93B2B;
+  --card-ivory: var(--p-ivory-50);
+  --card-ivory-edge: var(--p-ivory-200);
+  --card-ink: var(--p-card-ink);
+  --suit-crimson: var(--p-suit-crimson);
 
   /* Typography */
-  --font-display: 'Be Vietnam Pro', system-ui, sans-serif;
+  --font-display: 'Playfair Display', Georgia, serif;
   --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
-  /* Layout & Geometry */
-  --shell-max-width: 480px;
-  --topbar-height: 56px;
-  --dock-clearance: 92px;
+  /* ========================================================================
+     LAYER 3: COMPONENT & GEOMETRY TOKENS
+     ======================================================================== */
+  --shell-max-width: 500px;
+  --topbar-height: 60px;
+  --dock-clearance: 112px;
   --touch-min: 44px;
-  --radius-card: 16px;
-  --radius-control: 12px;
+
+  --radius-card: 22px;
+  --radius-input: 14px;
+  --radius-control: 9999px;
   --radius-pill: 9999px;
+
+  --shadow-card: 0 18px 42px rgba(0, 0, 0, 0.44);
+  --shadow-ember: 0 10px 26px rgba(224, 69, 34, 0.28);
+  --shadow-deck: 0 2px 0 rgba(250, 244, 232, 0.65), 0 6px 0 rgba(232, 222, 201, 0.38),
+    0 20px 44px rgba(0, 0, 0, 0.56);
+
+  --dock-glass-bg: rgba(22, 21, 27, 0.84);
+  --topbar-glass-bg: rgba(18, 17, 23, 0.86);
 
   /* Motion */
   --ease-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
-  --ease-surface: 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-surface: 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (min-width: 880px) {
+  :root {
+    --shell-max-width: 960px;
+  }
 }

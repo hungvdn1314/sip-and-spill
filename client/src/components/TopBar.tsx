@@ -90,12 +90,12 @@ export function TopBar({
         aria-label={`Mã bàn ${roomCode}, bấm để mời bạn`}
         data-testid="topbar-room-btn"
       >
-        <Beer size={18} color="#F59E0B" aria-hidden="true" />
+        <Beer size={18} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
         <span className="topbar-code">{roomCode}</span>
         {isConnected ? (
-          <Wifi size={15} color="#22C55E" aria-label="Đã kết nối" />
+          <Wifi size={15} style={{ color: 'var(--status-success-text)' }} aria-label="Đã kết nối" />
         ) : (
-          <WifiOff size={15} color="#F59E0B" aria-label="Đang kết nối lại" />
+          <WifiOff size={15} style={{ color: 'var(--accent-text)' }} aria-label="Đang kết nối lại" />
         )}
       </button>
 
@@ -107,7 +107,7 @@ export function TopBar({
           aria-label={`Thành viên trong bàn: ${playerCount}`}
           data-testid="players-btn"
         >
-          <Users size={17} aria-hidden="true" />
+          <Users size={17} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
           <span className="font-mono">{playerCount}</span>
         </button>
 

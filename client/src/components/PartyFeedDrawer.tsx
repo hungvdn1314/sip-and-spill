@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { Beer, Dices, GlassWater, Info, MessageCircle, Send, X } from 'lucide-react';
 import { MAX_SHOUT_LENGTH } from '../../../shared/constants';
 import type { FeedItem } from '../../../shared/types';
@@ -14,15 +14,15 @@ interface PartyFeedDrawerProps {
 function FeedTypeIcon({ type }: { type: FeedItem['type'] }) {
   switch (type) {
     case 'cheers':
-      return <Beer size={14} color="#F59E0B" aria-hidden="true" />;
+      return <Beer size={14} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />;
     case 'game':
-      return <Dices size={14} color="#F59E0B" aria-hidden="true" />;
+      return <Dices size={14} style={{ color: 'var(--champagne)' }} aria-hidden="true" />;
     case 'shout':
-      return <MessageCircle size={14} color="#38BDF8" aria-hidden="true" />;
+      return <MessageCircle size={14} style={{ color: 'var(--status-info)' }} aria-hidden="true" />;
     case 'sip':
-      return <GlassWater size={14} color="#22C55E" aria-hidden="true" />;
+      return <GlassWater size={14} style={{ color: 'var(--status-success-text)' }} aria-hidden="true" />;
     case 'system':
-      return <Info size={14} color="#9C8B7B" aria-hidden="true" />;
+      return <Info size={14} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />;
   }
 }
 
@@ -61,6 +61,15 @@ export function PartyFeedDrawer({
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const handleSubmit = (event: FormEvent) => {
@@ -94,7 +103,7 @@ export function PartyFeedDrawer({
       >
         <div className="sheet-header">
           <h2 id="feed-drawer-title" className="sheet-title">
-            <MessageCircle size={20} color="#38BDF8" aria-hidden="true" />
+            <MessageCircle size={20} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
             <span>Nhắn Bàn & Diễn Biến</span>
           </h2>
           <button

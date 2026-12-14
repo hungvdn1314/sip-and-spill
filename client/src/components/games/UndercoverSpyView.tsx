@@ -78,21 +78,21 @@ export function UndercoverSpyView({
         style={{
           borderColor:
             state.stage === 'finished'
-              ? 'var(--accent-primary)'
+              ? 'var(--accent-border)'
               : 'var(--border-subtle)'
         }}
       >
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Eye size={18} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} aria-hidden="true" />
-            <span className="font-display" style={{ fontWeight: 800, fontSize: 16 }}>
+            <Eye size={18} style={{ color: 'var(--accent-text)', flexShrink: 0 }} aria-hidden="true" />
+            <span className="font-display" style={{ fontWeight: 800, fontSize: 17 }}>
               Gián Điệp Bàn Nhậu
             </span>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <span className="pill font-mono">Vòng {state.round}</span>
-            <span className="pill pill-accent font-mono">
+            <span className="pill pill-champagne font-mono">
               Còn {alivePlayers.length} người
             </span>
           </div>
@@ -110,13 +110,13 @@ export function UndercoverSpyView({
 
       {room.players.length < 3 && (
         <div className="toast-banner toast-banner--info" role="status">
-          <span>Gợi ý: Gián Điệp Bàn Nhậu chơi cuốn nhất khi có từ 3–10 người trên bàn!</span>
+          <span>Gợi ý: Gián Điệp Bàn Nhậu chơi cuốn nhất khi có từ 3 đến 10 người trên bàn!</span>
         </div>
       )}
 
       {/* Secret Word Card (Hidden by default to prevent peeking) */}
       {state.stage !== 'finished' && (
-        <div className="card stack-sm" style={{ borderColor: 'rgba(245, 158, 11, 0.45)' }}>
+        <div className="spy-envelope-card">
           {state.mySecret ? (
             <>
               <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -132,7 +132,7 @@ export function UndercoverSpyView({
                   style={{
                     padding: '18px 14px',
                     textAlign: 'center',
-                    borderColor: 'var(--accent-primary)',
+                    borderColor: 'var(--accent-border)',
                     backgroundColor: 'var(--accent-subtle)'
                   }}
                 >
@@ -140,9 +140,9 @@ export function UndercoverSpyView({
                     className="font-display"
                     data-testid="secret-word-value"
                     style={{
-                      fontSize: 24,
+                      fontSize: 25,
                       fontWeight: 800,
-                      color: 'var(--accent-primary)',
+                      color: 'var(--champagne)',
                       overflowWrap: 'anywhere'
                     }}
                   >
@@ -185,7 +185,7 @@ export function UndercoverSpyView({
             </>
           ) : (
             <p className="text-secondary" style={{ fontSize: 14 }}>
-              Bạn vào bàn giữa ván này — hãy theo dõi cùng mọi người và đợi ván tiếp theo nhé!
+              Bạn vào bàn giữa ván này, hãy theo dõi cùng mọi người và đợi ván tiếp theo nhé!
             </p>
           )}
         </div>
@@ -259,7 +259,7 @@ export function UndercoverSpyView({
 
           {!amAlive && (
             <p className="text-secondary" style={{ fontSize: 13 }}>
-              Bạn đã bị loại khỏi vòng này — đang chờ những người còn lại bỏ phiếu.
+              Bạn đã bị loại khỏi vòng này. Đang chờ những người còn lại bỏ phiếu.
             </p>
           )}
 
@@ -295,7 +295,7 @@ export function UndercoverSpyView({
                       ? 'var(--accent-subtle)'
                       : 'var(--bg-elevated)',
                     borderColor: isSelected
-                      ? 'var(--accent-primary)'
+                      ? 'var(--accent-border)'
                       : 'var(--border-subtle)',
                     color: 'var(--text-primary)'
                   }}
@@ -332,7 +332,7 @@ export function UndercoverSpyView({
                     {isSelected && (
                       <Check
                         size={15}
-                        style={{ color: 'var(--accent-primary)', flexShrink: 0 }}
+                        style={{ color: 'var(--accent-text)', flexShrink: 0 }}
                         aria-hidden="true"
                       />
                     )}
@@ -343,9 +343,9 @@ export function UndercoverSpyView({
                       fontSize: 12,
                       fontWeight: 600,
                       color: isSelected
-                        ? 'var(--accent-primary)'
+                        ? 'var(--accent-text)'
                         : playerVoted
-                          ? 'var(--status-success)'
+                          ? 'var(--status-success-text)'
                           : 'var(--text-muted)'
                     }}
                   >
@@ -385,7 +385,7 @@ export function UndercoverSpyView({
                 color: 'var(--text-secondary)'
               }}
             >
-              Đã vote {state.votedPlayerIds.length}/{alivePlayers.length} — Chờ lật phiếu...
+              Đã vote {state.votedPlayerIds.length}/{alivePlayers.length}, đang chờ lật phiếu...
             </div>
           )}
         </div>

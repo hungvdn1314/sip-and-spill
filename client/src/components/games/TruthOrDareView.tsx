@@ -84,7 +84,7 @@ export function TruthOrDareView({
               gap: 6
             }}
           >
-            <Flame size={16} style={{ color: 'var(--accent-primary)' }} aria-hidden="true" />
+            <Flame size={16} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
             <span>Cấp độ bàn nhậu</span>
           </span>
 
@@ -144,7 +144,7 @@ export function TruthOrDareView({
       <div
         className="card"
         style={{
-          borderColor: isMyTurn ? 'var(--accent-primary)' : 'var(--border-subtle)',
+          borderColor: isMyTurn ? 'var(--accent-border)' : 'var(--border-subtle)',
           backgroundColor: isMyTurn ? 'var(--accent-subtle)' : 'var(--bg-surface)',
           display: 'flex',
           flexDirection: 'column',
@@ -156,8 +156,8 @@ export function TruthOrDareView({
             className="font-display"
             style={{
               fontWeight: 800,
-              fontSize: 16,
-              color: isMyTurn ? 'var(--accent-primary)' : 'var(--text-primary)',
+              fontSize: 17,
+              color: isMyTurn ? 'var(--accent-text)' : 'var(--text-primary)',
               overflowWrap: 'anywhere'
             }}
           >
@@ -222,7 +222,7 @@ export function TruthOrDareView({
                   })
                 }
               >
-                <Flame size={18} style={{ color: 'var(--accent-primary)' }} aria-hidden="true" />
+                <Flame size={18} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
                 <span>Thử Thách</span>
               </button>
 
@@ -276,16 +276,16 @@ export function TruthOrDareView({
             </span>
           </div>
 
-          <div
-            className="card-elevated"
-            style={{
-              padding: 18,
-              borderColor:
-                prompt.type === 'truth'
-                  ? 'rgba(56, 189, 248, 0.35)'
-                  : 'rgba(245, 158, 11, 0.4)'
-            }}
-          >
+            <div
+              className="card-elevated"
+              style={{
+                padding: 18,
+                borderColor:
+                  prompt.type === 'truth'
+                    ? 'rgba(56, 189, 248, 0.35)'
+                    : 'var(--accent-border)'
+              }}
+            >
             <p
               className="font-display"
               style={{
@@ -311,7 +311,7 @@ export function TruthOrDareView({
               color: 'var(--text-secondary)'
             }}
           >
-            <Beer size={16} style={{ color: 'var(--accent-primary)' }} aria-hidden="true" />
+            <Beer size={16} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
             <span>Bỏ qua hoặc từ chối: +{prompt.penaltySips} ngụm</span>
           </div>
 
@@ -371,12 +371,12 @@ export function TruthOrDareView({
                       className="card-elevated"
                       style={{
                         padding: '8px 10px',
-                        borderColor: 'rgba(245, 158, 11, 0.35)',
+                        borderColor: 'var(--accent-border)',
                         fontSize: 13
                       }}
                     >
                       <span style={{ color: 'var(--text-muted)' }}>Xem trước: </span>
-                      <strong style={{ color: 'var(--accent-primary)', overflowWrap: 'anywhere' }}>
+                      <strong style={{ color: 'var(--accent-text)', overflowWrap: 'anywhere' }}>
                         {customPreviewText}
                       </strong>
                     </div>

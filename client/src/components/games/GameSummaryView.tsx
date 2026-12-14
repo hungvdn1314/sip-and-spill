@@ -62,7 +62,7 @@ export function GameSummaryView({
       <div
         className="card stack-sm"
         style={{
-          borderColor: 'var(--accent-primary)',
+          borderColor: 'var(--accent-border)',
           backgroundColor: 'var(--accent-subtle)',
           textAlign: 'center',
           alignItems: 'center'
@@ -113,7 +113,7 @@ export function GameSummaryView({
                 style={{
                   padding: '12px 14px',
                   borderColor: isTop
-                    ? 'var(--accent-primary)'
+                    ? 'var(--champagne-border)'
                     : isMe
                       ? 'var(--border-strong)'
                       : 'var(--border-subtle)',
@@ -169,7 +169,7 @@ export function GameSummaryView({
                     <span
                       style={{
                         fontSize: 12,
-                        color: isTop ? 'var(--accent-primary)' : 'var(--text-muted)',
+                        color: isTop ? 'var(--champagne)' : 'var(--text-muted)',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 4
@@ -190,7 +190,7 @@ export function GameSummaryView({
                   style={{
                     fontWeight: 700,
                     fontSize: 14,
-                    color: 'var(--accent-primary)',
+                    color: 'var(--champagne)',
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 5,
@@ -255,7 +255,7 @@ export function GameSummaryView({
                       width: '100%',
                       padding: '8px 10px',
                       fontSize: 13,
-                      borderColor: isCurrent ? 'var(--accent-primary)' : 'var(--border-strong)'
+                      borderColor: isCurrent ? 'var(--accent-border)' : 'var(--border-strong)'
                     }}
                     onClick={() => onSwitchGame(game.id)}
                   >

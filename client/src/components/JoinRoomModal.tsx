@@ -94,6 +94,15 @@ export function JoinRoomModal({
     return () => controller.abort();
   }, [open, roomCode]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const normalizedCode = normalizeRoomCode(roomCode);

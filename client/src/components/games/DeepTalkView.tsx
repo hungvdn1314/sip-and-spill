@@ -45,12 +45,12 @@ export function DeepTalkView({
         style={{
           flexWrap: 'wrap',
           gap: 8,
-          borderColor: isMyTurn ? 'var(--accent-primary)' : 'var(--border-subtle)'
+          borderColor: isMyTurn ? 'var(--accent-border)' : 'var(--border-subtle)'
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <Moon size={18} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} aria-hidden="true" />
-          <span className="font-display" style={{ fontWeight: 800, fontSize: 15 }}>
+          <Moon size={18} style={{ color: 'var(--champagne)', flexShrink: 0 }} aria-hidden="true" />
+          <span className="font-display" style={{ fontWeight: 800, fontSize: 16 }}>
             {isMyTurn
               ? 'Lượt bạn mở lá bài'
               : `Mở bài: ${turnPlayer?.nickname ?? 'Bạn chơi'}`}
@@ -59,7 +59,7 @@ export function DeepTalkView({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span className="pill font-mono">Lá #{state.round}</span>
-          <span className="pill font-mono">
+          <span className="pill pill-champagne font-mono">
             Còn {state.remainingInTopic}/{state.totalInTopic}
           </span>
         </div>
@@ -82,7 +82,7 @@ export function DeepTalkView({
                 style={{
                   minHeight: 44,
                   minWidth: 44,
-                  padding: '8px 12px',
+                  padding: '8px 14px',
                   fontSize: 13
                 }}
                 onClick={() =>
@@ -100,17 +100,10 @@ export function DeepTalkView({
         </div>
       </div>
 
-      {/* Deep Talk Question Card */}
-      <article
-        className="card stack-md"
-        style={{
-          borderColor: 'rgba(245, 158, 11, 0.45)',
-          padding: 20
-        }}
-        aria-label="Lá bài Tâm Sự Đêm Khuya"
-      >
+      {/* Deep Talk Keepsake Question Card */}
+      <article className="deep-talk-keepsake" aria-label="Lá bài Tâm Sự Đêm Khuya">
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <span className="pill pill-accent">
+          <span className="pill pill-champagne">
             {TOPIC_LABELS[state.currentPrompt.topic]}
           </span>
           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
@@ -118,20 +111,14 @@ export function DeepTalkView({
           </span>
         </div>
 
-        <div
-          className="card-elevated"
-          style={{
-            padding: '22px 16px',
-            borderColor: 'rgba(245, 158, 11, 0.25)'
-          }}
-        >
+        <div className="deep-talk-question-box">
           <p
             className="font-display"
             data-testid="deep-talk-question"
             style={{
-              fontSize: 21,
+              fontSize: 22,
               fontWeight: 700,
-              lineHeight: 1.5,
+              lineHeight: 1.48,
               color: 'var(--text-primary)',
               overflowWrap: 'anywhere'
             }}
@@ -182,7 +169,7 @@ export function DeepTalkView({
               color: 'var(--text-secondary)'
             }}
           >
-            Đang cùng chia sẻ — chờ {turnPlayer?.nickname ?? 'bạn chơi'} mở lá tiếp theo...
+            Đang cùng chia sẻ. Chờ {turnPlayer?.nickname ?? 'bạn chơi'} mở lá tiếp theo...
           </div>
         )}
 

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import {
   Crown,
   Dices,
@@ -37,6 +38,15 @@ export function HostControlsModal({
   onOpenPlayers,
   onLeaveRoom
 }: HostControlsModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const hostPlayer = room.players.find((p) => p.isHost);
@@ -58,7 +68,7 @@ export function HostControlsModal({
       >
         <div className="sheet-header">
           <h2 id="host-modal-title" className="sheet-title">
-            <Settings size={20} color="#F59E0B" aria-hidden="true" />
+            <Settings size={20} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
             <span>{isHost ? 'Điều Khiển Chủ Bàn' : 'Tùy Chọn Bàn Tiệc'}</span>
           </h2>
           <button
@@ -143,7 +153,18 @@ export function HostControlsModal({
                         <Dices size={16} aria-hidden="true" />
                         <span>{game.title}</span>
                       </span>
-                      <span className="pill" style={{ color: isCurrent ? '#160F0A' : undefined }}>
+                      <span
+                        className="pill"
+                        style={
+                          isCurrent
+                            ? {
+                                backgroundColor: 'rgba(13, 12, 15, 0.28)',
+                                borderColor: 'rgba(255, 255, 255, 0.3)',
+                                color: '#FFFFFF'
+                              }
+                            : undefined
+                        }
+                      >
                         {isCurrent ? 'Đang chơi' : game.badge}
                       </span>
                     </button>
@@ -168,7 +189,7 @@ export function HostControlsModal({
         ) : (
           <div className="card-elevated stack-sm">
             <div className="row-wrap" style={{ gap: 8 }}>
-              <Crown size={18} color="#F59E0B" aria-hidden="true" />
+              <Crown size={18} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
               <strong>Chủ bàn: {hostPlayer?.nickname ?? 'Đang cập nhật'}</strong>
             </div>
             <p className="text-secondary" style={{ fontSize: 13 }}>

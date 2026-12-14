@@ -4,6 +4,10 @@
   box-sizing: border-box;
 }
 
+html {
+  scrollbar-gutter: stable;
+}
+
 html,
 body {
   margin: 0;
@@ -14,15 +18,37 @@ body {
   color: var(--text-primary);
   font-family: var(--font-body);
   font-size: 15px;
-  line-height: 1.5;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
 
+body {
+  min-height: 100dvh;
+  background-image:
+    radial-gradient(circle at 50% -10%, rgba(224, 69, 34, 0.16), transparent 52%),
+    radial-gradient(circle at 88% 22%, rgba(242, 210, 162, 0.06), transparent 44%),
+    radial-gradient(circle at 12% 85%, rgba(120, 28, 22, 0.14), transparent 50%);
+  background-attachment: fixed;
+}
+
+/* Tactile smoked-velvet grain overlay */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.032;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+}
+
 #root {
   min-height: 100dvh;
   width: 100%;
+  position: relative;
+  z-index: 1;
 }
 
 h1,
@@ -63,13 +89,14 @@ button,
 a,
 input,
 select,
-[role='button'] {
+[role='button'],
+[role='radio'] {
   min-width: var(--touch-min);
   min-height: var(--touch-min);
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent-primary);
+  outline: 2px solid var(--accent-text);
   outline-offset: 2px;
 }
 
@@ -87,7 +114,9 @@ select,
   border: 0;
 }
 
-/* App Shell & Stage */
+/* ==========================================================================
+   APP SHELL & RESPONSIVE LOUNGE GRIDS
+   ========================================================================== */
 .app-shell {
   width: 100%;
   max-width: var(--shell-max-width);
@@ -96,7 +125,6 @@ select,
   display: flex;
   flex-direction: column;
   position: relative;
-  background-color: var(--bg-canvas);
 }
 
 .main-stage {
@@ -104,31 +132,87 @@ select,
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px 14px 28px;
+  gap: 16px;
+  padding: 16px 14px 36px;
 }
 
 .main-stage--in-room {
-  padding-top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px) + 12px);
-  padding-bottom: calc(var(--dock-clearance) + env(safe-area-inset-bottom, 0px) + 16px);
+  padding-top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px) + 14px);
+  padding-bottom: calc(var(--dock-clearance) + env(safe-area-inset-bottom, 0px) + 20px);
 }
 
-/* Cards & Surfaces */
+.landing-grid,
+.lobby-grid,
+.kings-stage-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.game-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (min-width: 880px) {
+  .main-stage {
+    padding: 22px 20px 44px;
+    gap: 20px;
+  }
+
+  .main-stage--in-room {
+    padding-top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px) + 20px);
+    padding-bottom: calc(var(--dock-clearance) + env(safe-area-inset-bottom, 0px) + 24px);
+  }
+
+  .landing-grid {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: 22px;
+  }
+
+  .lobby-grid {
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    gap: 20px;
+  }
+
+  .kings-stage-grid {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+    gap: 20px;
+  }
+
+  .game-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+
+/* ==========================================================================
+   SCULPTED CARDS & VELVET SURFACES
+   ========================================================================== */
 .card {
-  background-color: var(--bg-surface);
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.03) 0%, transparent 45%),
+    var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
-  padding: 16px;
+  padding: 18px;
+  box-shadow: inset 0 1px 0 var(--border-rim), var(--shadow-card);
+  min-width: 0;
 }
 
 .card-elevated {
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-card);
-  padding: 16px;
+  border-radius: var(--radius-input);
+  padding: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 245, 236, 0.05);
+  min-width: 0;
 }
 
-/* Buttons */
+/* ==========================================================================
+   BUTTONS & TACTILE PILL CONTROLS
+   ========================================================================== */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -136,10 +220,10 @@ select,
   gap: 8px;
   min-width: var(--touch-min);
   min-height: 48px;
-  padding: 10px 16px;
+  padding: 10px 18px;
   border-radius: var(--radius-control);
   border: 1px solid transparent;
-  font-family: var(--font-display);
+  font-family: var(--font-body);
   font-weight: 700;
   font-size: 15px;
   line-height: 1.2;
@@ -147,44 +231,45 @@ select,
   user-select: none;
   text-align: center;
   transition: background-color var(--ease-fast), border-color var(--ease-fast),
-    transform var(--ease-fast), opacity var(--ease-fast);
+    box-shadow var(--ease-fast), transform var(--ease-fast), opacity var(--ease-fast);
 }
 
 .btn:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: translateY(-1px) scale(0.98);
 }
 
 .btn:disabled {
-  opacity: 0.48;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
 .btn-primary {
   background-color: var(--accent-primary);
   color: var(--accent-ink);
-  border-color: var(--accent-primary);
+  border-color: rgba(255, 164, 140, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), var(--shadow-ember);
 }
 
 .btn-primary:hover:not(:disabled) {
   background-color: var(--accent-hover);
-  border-color: var(--accent-hover);
 }
 
 .btn-secondary {
   background-color: var(--bg-elevated);
   color: var(--text-primary);
   border-color: var(--border-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 245, 236, 0.06);
 }
 
 .btn-secondary:hover:not(:disabled) {
-  border-color: var(--accent-primary);
-  background-color: #332925;
+  border-color: var(--accent-text);
+  background-color: var(--bg-elevated-hover);
 }
 
 .btn-danger {
   background-color: rgba(239, 68, 68, 0.14);
-  color: #FCA5A5;
-  border-color: rgba(239, 68, 68, 0.4);
+  color: var(--status-danger-text);
+  border-color: rgba(239, 68, 68, 0.42);
 }
 
 .btn-danger:hover:not(:disabled) {
@@ -213,47 +298,57 @@ select,
   width: 100%;
 }
 
-/* Pills & Badges */
+/* ==========================================================================
+   PILLS & BADGES
+   ========================================================================== */
 .pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
+  padding: 5px 11px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-elevated);
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.3;
   white-space: nowrap;
 }
 
 .pill-accent {
   background-color: var(--accent-subtle);
-  border-color: rgba(245, 158, 11, 0.45);
-  color: var(--accent-primary);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+
+.pill-champagne {
+  background-color: var(--champagne-subtle);
+  border-color: var(--champagne-border);
+  color: var(--champagne);
 }
 
 .pill-success {
   background-color: rgba(34, 197, 94, 0.14);
   border-color: rgba(34, 197, 94, 0.4);
-  color: #86EFAC;
+  color: var(--status-success-text);
 }
 
 .pill-danger {
   background-color: rgba(239, 68, 68, 0.14);
-  border-color: rgba(239, 68, 68, 0.4);
-  color: #FCA5A5;
+  border-color: rgba(239, 68, 68, 0.42);
+  color: var(--status-danger-text);
 }
 
 .pill-info {
   background-color: rgba(56, 189, 248, 0.14);
   border-color: rgba(56, 189, 248, 0.4);
-  color: #7DD3FC;
+  color: var(--status-info-text);
 }
 
-/* Inputs & Textareas */
+/* ==========================================================================
+   INPUTS & TEXTAREAS
+   ========================================================================== */
 .field-group {
   display: flex;
   flex-direction: column;
@@ -262,7 +357,7 @@ select,
 
 .field-label {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text-secondary);
 }
 
@@ -271,9 +366,9 @@ select,
   width: 100%;
   min-height: 48px;
   padding: 10px 14px;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-input);
   border: 1px solid var(--border-strong);
-  background-color: var(--bg-canvas);
+  background-color: var(--bg-input);
   color: var(--text-primary);
   font-size: 15px;
   transition: border-color var(--ease-fast), background-color var(--ease-fast);
@@ -291,13 +386,13 @@ select,
 
 .input:focus,
 .textarea:focus {
-  border-color: var(--accent-primary);
-  background-color: #161110;
+  border-color: var(--accent-text);
+  background-color: #16151c;
 }
 
 .input:focus-visible,
 .textarea:focus-visible {
-  outline: 2px solid var(--accent-primary);
+  outline: 2px solid var(--accent-text);
   outline-offset: 2px;
 }
 
@@ -310,7 +405,9 @@ select,
   text-align: center;
 }
 
-/* Fixed TopBar */
+/* ==========================================================================
+   FIXED GLASS TOPBAR & FLOATING PILL PARTYDOCK
+   ========================================================================== */
 .topbar {
   position: fixed;
   top: 0;
@@ -320,8 +417,10 @@ select,
   width: 100%;
   max-width: var(--shell-max-width);
   height: calc(var(--topbar-height) + env(safe-area-inset-top, 0px));
-  padding: env(safe-area-inset-top, 0px) 12px 0;
-  background-color: var(--bg-surface);
+  padding: env(safe-area-inset-top, 0px) 14px 0;
+  background-color: var(--topbar-glass-bg);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
@@ -334,16 +433,19 @@ select,
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
   min-height: 44px;
-  padding: 4px 10px;
+  padding: 6px 12px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-elevated);
   cursor: pointer;
+  transition: border-color var(--ease-fast);
 }
 
 .topbar-brand:hover {
-  border-color: var(--accent-primary);
+  border-color: var(--accent-text);
 }
 
 .topbar-code {
@@ -351,19 +453,19 @@ select,
   font-weight: 700;
   font-size: 14px;
   letter-spacing: 0.08em;
-  color: var(--accent-primary);
+  color: var(--accent-text);
 }
 
 .topbar-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .topbar-btn {
   min-width: 44px;
   min-height: 44px;
-  padding: 6px 10px;
+  padding: 6px 12px;
   border-radius: var(--radius-control);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-elevated);
@@ -375,36 +477,49 @@ select,
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
+  transition: border-color var(--ease-fast);
 }
 
 .topbar-btn:hover {
-  border-color: var(--accent-primary);
+  border-color: var(--accent-text);
 }
 
-/* Fixed Bottom PartyDock */
 .party-dock {
   position: fixed;
-  bottom: 0;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   left: 0;
   right: 0;
   margin: 0 auto;
-  width: 100%;
-  max-width: var(--shell-max-width);
-  padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
-  background-color: var(--bg-surface);
-  border-top: 1px solid var(--border-subtle);
+  width: calc(100% - 20px);
+  max-width: calc(var(--shell-max-width) - 20px);
+  padding: 8px;
+  background-color: var(--dock-glass-bg);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 245, 236, 0.12);
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   z-index: 30;
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  .topbar,
+  .party-dock {
+    background-color: var(--bg-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
 .dock-btn {
   position: relative;
   min-width: 44px;
-  min-height: 54px;
+  min-height: 52px;
   padding: 6px 4px;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-elevated);
   color: var(--text-primary);
@@ -412,7 +527,7 @@ select,
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   font-size: 11px;
   font-weight: 700;
   line-height: 1.15;
@@ -425,8 +540,9 @@ select,
 
 .dock-btn--cheers {
   background-color: var(--accent-primary);
-  border-color: var(--accent-primary);
+  border-color: rgba(255, 164, 140, 0.4);
   color: var(--accent-ink);
+  box-shadow: var(--shadow-ember);
 }
 
 .dock-btn--cheers:hover:not(:disabled) {
@@ -434,7 +550,7 @@ select,
 }
 
 .dock-btn:not(.dock-btn--cheers):hover:not(:disabled) {
-  border-color: var(--accent-primary);
+  border-color: var(--accent-text);
 }
 
 .dock-btn:active:not(:disabled) {
@@ -449,7 +565,7 @@ select,
 .dock-badge {
   position: absolute;
   top: 4px;
-  right: 6px;
+  right: 8px;
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
@@ -464,16 +580,21 @@ select,
   justify-content: center;
 }
 
-/* Drawers & Modals */
+/* ==========================================================================
+   DRAWERS & MODALS (with overscroll containment)
+   ========================================================================== */
 .drawer-backdrop {
   position: fixed;
   inset: 0;
-  background-color: rgba(10, 7, 6, 0.78);
+  background-color: rgba(7, 6, 9, 0.8);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
   padding: 12px 0 0;
   z-index: 60;
+  overscroll-behavior: contain;
 }
 
 .drawer-backdrop--center {
@@ -483,33 +604,47 @@ select,
 
 .drawer-sheet {
   width: 100%;
-  max-width: var(--shell-max-width);
+  max-width: 540px;
   max-height: min(86dvh, 680px);
   background-color: var(--bg-surface);
   border-top: 1px solid var(--border-strong);
   border-left: 1px solid var(--border-subtle);
   border-right: 1px solid var(--border-subtle);
   border-radius: var(--radius-card) var(--radius-card) 0 0;
-  padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+  padding: 12px 18px calc(22px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 14px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.5);
   animation: slideUp var(--ease-surface);
+}
+
+.drawer-sheet::before {
+  content: '';
+  width: 40px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background-color: var(--border-strong);
+  align-self: center;
+  flex-shrink: 0;
 }
 
 .modal-dialog {
   width: 100%;
-  max-width: calc(var(--shell-max-width) - 24px);
+  max-width: 480px;
   max-height: 88dvh;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-card);
-  padding: 18px 16px;
+  padding: 20px 18px;
   display: flex;
   flex-direction: column;
   gap: 14px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
   animation: popIn var(--ease-surface);
 }
 
@@ -521,19 +656,28 @@ select,
 }
 
 .sheet-title {
-  font-size: 19px;
+  font-size: 20px;
   font-weight: 700;
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-/* Landing View */
+/* ==========================================================================
+   LANDING HERO & TACTILE PLAYING-CARD FAN
+   ========================================================================== */
 .landing-hero {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-top: 6px;
+  gap: 12px;
+  padding: 6px 2px 2px;
+}
+
+.landing-hero-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
 }
 
 .brand-mark {
@@ -541,26 +685,94 @@ select,
   align-items: center;
   gap: 8px;
   align-self: flex-start;
-  padding: 6px 12px;
+  padding: 6px 13px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(245, 158, 11, 0.38);
+  border: 1px solid var(--accent-border);
   background-color: var(--accent-subtle);
-  color: var(--accent-primary);
+  color: var(--accent-text);
   font-size: 12px;
   font-weight: 700;
 }
 
 .landing-title {
-  font-size: clamp(1.75rem, 6.5vw, 2.15rem);
+  font-size: clamp(2.15rem, 6.8vw, 3.1rem);
   font-weight: 800;
   line-height: 1.12;
   color: var(--text-primary);
 }
 
+.landing-title-italic {
+  font-style: italic;
+  color: var(--champagne);
+  line-height: 1.15;
+  padding-bottom: 2px;
+  display: inline-block;
+}
+
 .landing-subtitle {
   color: var(--text-secondary);
   font-size: 15px;
-  line-height: 1.5;
+  line-height: 1.55;
+  max-width: 48ch;
+}
+
+/* Fanned 3 physical playing cards */
+.hero-card-fan {
+  position: relative;
+  width: 124px;
+  height: 92px;
+  flex-shrink: 0;
+}
+
+.fan-card {
+  position: absolute;
+  width: 58px;
+  height: 82px;
+  border-radius: 10px;
+  background-color: var(--card-ivory);
+  border: 1.5px solid var(--card-ivory-edge);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.fan-card--left {
+  left: 0;
+  top: 8px;
+  transform: rotate(-14deg);
+}
+
+.fan-card--center {
+  left: 32px;
+  top: 2px;
+  z-index: 2;
+  border-color: var(--accent-text);
+}
+
+.fan-card--right {
+  right: 0;
+  top: 10px;
+  transform: rotate(14deg);
+}
+
+.fan-card-corner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: flex-start;
+  line-height: 1;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 13px;
+}
+
+.fan-card-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
 }
 
 .avatar-grid {
@@ -573,7 +785,7 @@ select,
   min-width: 44px;
   min-height: 58px;
   padding: 6px 4px;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-input);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-elevated);
   display: flex;
@@ -585,11 +797,12 @@ select,
   font-size: 11px;
   font-weight: 600;
   color: var(--text-secondary);
-  transition: border-color var(--ease-fast), background-color var(--ease-fast);
+  transition: border-color var(--ease-fast), background-color var(--ease-fast),
+    transform var(--ease-fast);
 }
 
 .avatar-option--selected {
-  border-color: var(--accent-primary);
+  border-color: var(--accent-text);
   background-color: var(--accent-subtle);
   color: var(--text-primary);
 }
@@ -612,11 +825,13 @@ select,
   border-radius: 12px;
 }
 
-/* Lobby & Game Catalog */
+/* ==========================================================================
+   LOBBY & GAME CATALOG
+   ========================================================================== */
 .room-banner {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .room-banner-top {
@@ -629,27 +844,29 @@ select,
 
 .room-code-hero {
   font-family: var(--font-mono);
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 700;
   letter-spacing: 0.14em;
-  color: var(--accent-primary);
-  line-height: 1.1;
-}
-
-.game-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  color: var(--champagne);
+  line-height: 1.15;
 }
 
 .game-card {
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 10px;
-  background-color: var(--bg-surface);
+  background: linear-gradient(170deg, rgba(255, 255, 255, 0.03) 0%, transparent 45%),
+    var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
-  padding: 14px;
+  padding: 16px;
+  box-shadow: inset 0 1px 0 var(--border-rim), var(--shadow-card);
+  transition: border-color var(--ease-fast);
+}
+
+.game-card:hover {
+  border-color: var(--border-strong);
 }
 
 .game-card-header {
@@ -660,24 +877,178 @@ select,
 }
 
 .game-card-title {
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 700;
   color: var(--text-primary);
 }
 
 .game-card-subtitle {
   font-size: 13px;
-  color: var(--accent-primary);
-  font-weight: 600;
+  color: var(--accent-text);
+  font-weight: 700;
 }
 
 .game-card-desc {
   font-size: 14px;
   color: var(--text-secondary);
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
-/* Players & Mood */
+/* ==========================================================================
+   LUXURY PLAYING CARD FACE, WATERMARK & CARD BACK (Bài Hoàng Đế)
+   ========================================================================== */
+.playing-card-face {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  background: radial-gradient(circle at 50% 42%, #fffcf5 0%, var(--card-ivory) 100%);
+  color: var(--card-ink);
+  border-radius: var(--radius-card);
+  border: 2px solid var(--card-ivory-edge);
+  outline: 1px solid rgba(24, 21, 19, 0.14);
+  outline-offset: -9px;
+  padding: 18px;
+  box-shadow: var(--shadow-deck);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.playing-card-deal {
+  animation: cardDeal 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.playing-card-watermark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0.055;
+}
+
+.playing-card-index {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+  gap: 2px;
+  position: relative;
+  z-index: 1;
+}
+
+.playing-card-rank {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.playing-card-emblem {
+  width: 68px;
+  height: 68px;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  z-index: 1;
+}
+
+.playing-card-back {
+  min-height: 224px;
+  border-radius: var(--radius-card);
+  background: radial-gradient(circle at 50% 40%, rgba(224, 69, 34, 0.2), transparent 60%),
+    linear-gradient(155deg, #1b1922 0%, #100f15 100%);
+  border: 1.5px solid var(--champagne-border);
+  outline: 1px solid rgba(242, 210, 162, 0.22);
+  outline-offset: -10px;
+  padding: 20px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  text-align: center;
+  gap: 12px;
+}
+
+.playing-card-back-corners {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--champagne);
+  opacity: 0.72;
+}
+
+.king-pip {
+  min-width: 44px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  color: var(--text-muted);
+}
+
+.king-pip--active {
+  border-color: var(--champagne-border);
+  background-color: var(--champagne-subtle);
+  color: var(--champagne);
+}
+
+.king-pip--fourth {
+  border-color: rgba(239, 68, 68, 0.55);
+  background-color: rgba(239, 68, 68, 0.22);
+  color: var(--status-danger-text);
+}
+
+/* ==========================================================================
+   DEEP TALK KEEPSAKE & SPY ENVELOPE CARDS
+   ========================================================================== */
+.deep-talk-keepsake {
+  background: radial-gradient(circle at 50% 0%, rgba(242, 210, 162, 0.08), transparent 58%),
+    var(--bg-surface);
+  border: 1px solid var(--champagne-border);
+  border-radius: var(--radius-card);
+  padding: 22px 18px;
+  box-shadow: 0 4px 0 rgba(255, 245, 236, 0.04), var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.deep-talk-question-box {
+  background-color: var(--bg-elevated);
+  border: 1px solid rgba(242, 210, 162, 0.22);
+  border-radius: 18px;
+  padding: 24px 18px;
+}
+
+.spy-envelope-card {
+  background: radial-gradient(circle at 50% 0%, rgba(224, 69, 34, 0.14), transparent 56%),
+    var(--bg-surface);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-card);
+  padding: 18px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ==========================================================================
+   PLAYERS & MOOD
+   ========================================================================== */
 .mood-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -687,24 +1058,25 @@ select,
 .mood-chip {
   min-width: 44px;
   min-height: 44px;
-  padding: 8px 10px;
+  padding: 8px 12px;
   border-radius: var(--radius-control);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-elevated);
   color: var(--text-secondary);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  transition: border-color var(--ease-fast), background-color var(--ease-fast);
 }
 
 .mood-chip--active {
-  border-color: var(--accent-primary);
+  border-color: var(--accent-text);
   background-color: var(--accent-subtle);
-  color: var(--accent-primary);
+  color: var(--accent-text);
 }
 
 .player-row {
@@ -712,7 +1084,7 @@ select,
   flex-direction: column;
   gap: 8px;
   padding: 12px;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-input);
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
 }
@@ -752,7 +1124,7 @@ select,
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: 14px;
-  color: var(--accent-primary);
+  color: var(--champagne);
   white-space: nowrap;
 }
 
@@ -762,18 +1134,21 @@ select,
   flex-wrap: wrap;
 }
 
-/* Feed */
+/* ==========================================================================
+   FEED & SHARE QR
+   ========================================================================== */
 .feed-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
   max-height: 46dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .feed-item {
   padding: 10px 12px;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-input);
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   display: flex;
@@ -782,7 +1157,7 @@ select,
 }
 
 .feed-item--cheers {
-  border-color: rgba(245, 158, 11, 0.45);
+  border-color: var(--accent-border);
   background-color: var(--accent-subtle);
 }
 
@@ -805,13 +1180,12 @@ select,
   word-break: break-word;
 }
 
-/* Share QR */
 .qr-frame {
   align-self: center;
-  padding: 12px;
+  padding: 14px;
   border-radius: var(--radius-card);
   background-color: var(--card-ivory);
-  border: 2px solid var(--accent-primary);
+  border: 2px solid var(--accent-text);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -823,7 +1197,9 @@ select,
   height: 196px;
 }
 
-/* Cheers Overlay & Toast Banner */
+/* ==========================================================================
+   CHEERS OVERLAY & TOASTS
+   ========================================================================== */
 .cheers-overlay {
   position: fixed;
   top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px) + 12px);
@@ -840,13 +1216,15 @@ select,
 
 .cheers-banner {
   width: 100%;
-  padding: 12px 16px;
-  border-radius: var(--radius-card);
+  padding: 12px 18px;
+  border-radius: var(--radius-pill);
   background-color: var(--accent-primary);
   color: var(--accent-ink);
-  border: 2px solid #FDE68A;
+  border: 1.5px solid var(--champagne);
+  box-shadow: var(--shadow-ember), var(--shadow-card);
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   font-family: var(--font-display);
   font-weight: 800;
@@ -856,10 +1234,10 @@ select,
 
 .toast-banner {
   padding: 10px 14px;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-input);
   border: 1px solid rgba(239, 68, 68, 0.45);
   background-color: rgba(239, 68, 68, 0.14);
-  color: #FECACA;
+  color: var(--status-danger-text);
   font-size: 13px;
   font-weight: 600;
   display: flex;
@@ -871,10 +1249,12 @@ select,
 .toast-banner--info {
   border-color: rgba(56, 189, 248, 0.45);
   background-color: rgba(56, 189, 248, 0.14);
-  color: #BAE6FD;
+  color: var(--status-info-text);
 }
 
-/* Utilities */
+/* ==========================================================================
+   UTILITIES & KEYFRAMES
+   ========================================================================== */
 .stack-sm {
   display: flex;
   flex-direction: column;
@@ -899,6 +1279,7 @@ select,
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  flex-wrap: balance;
 }
 
 .text-muted {
@@ -910,12 +1291,11 @@ select,
 }
 
 .text-error {
-  color: #FCA5A5;
+  color: var(--status-danger-text);
   font-size: 13px;
   font-weight: 600;
 }
 
-/* Keyframes */
 @keyframes slideUp {
   from {
     transform: translateY(16px);
@@ -942,6 +1322,17 @@ select,
   0% {
     transform: translateY(-10px) scale(0.95);
     opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes cardDeal {
+  0% {
+    transform: translateY(10px) scale(0.97);
+    opacity: 0.4;
   }
   100% {
     transform: translateY(0) scale(1);

@@ -94,6 +94,12 @@ Modular Game Engines (server/games/: kingsCup, truthOrDare, mostLikely, neverHav
 **Alternatives considered:** Client-side word hiding only.
 **Implications:** `wsHub.ts` sends per-socket snapshots during `undercover_spy` so civilian clients never receive spy data over the wire.
 
+### 2026-12-14 — Midnight Velvet & Ember UI Redesign + Real Card Suit Visuals (`DESIGN.md` v2.0.0)
+**What:** Upgraded the UI to **Midnight Velvet & Ember** (`#0D0C0F` / `#16151B` / `#E04522` + `#F2D2A2` champagne + `Playfair Display` serif + `Plus Jakarta Sans` + `JetBrains Mono`) using a 3-layer CSS token system in `client/src/styles/tokens.css`, floating frosted pill `PartyDock`, responsive desktop lounge grids (`>= 880px`), `HeroCardFan`, `deep-talk-keepsake`, `spy-envelope-card`, and `PlayingCardSuitIcon` (`♠ ♥ ♦ ♣` real SVG suits replacing suit text in `KingsCupView`).
+**Why:** User selected Option 3 (Midnight Lounge) and requested elevating it into a more distinctive tabletop lounge experience with authentic playing-card suit symbols in Game 1.
+**Alternatives considered:** Emerald Felt Club (Option 1) and Swiss Print Deck (Option 2).
+**Implications:** All UI changes map 1:1 to semantic CSS custom properties in `tokens.css` and `DESIGN.md`.
+
 ### 2026-12-14 — Sip & Spill Rebrand, Vercel Dual-Transport & Upstash Redis Persistence
 **What:** Rebranded app to **Sip & Spill**, added `server/persistence.ts` (Upstash Redis REST + local FileSnapshot fallback), added Vercel serverless endpoints (`api/index.ts`, `vercel.json`, `server/app.ts`) and dual-transport adaptive HTTP polling in `client/src/lib/wsClient.ts`, hardened WebSocket `isAlive`/`pong` + `4002` tab replacement + `visibilitychange`/`online` wakeup, added explicit `Cache-Control` headers, fixed `lastSeenFeedId` unread badge & `stateVersion` monotonicity, and improved 10-player Lobby display/auto-scaling.
 **Why:** Target hosting is Vercel Serverless, which does not support persistent WebSockets or shared RAM across invocations.

@@ -95,11 +95,11 @@ export function MostLikelyView({
         style={{
           flexWrap: 'wrap',
           gap: 8,
-          borderColor: isMyTurn ? 'var(--accent-primary)' : 'var(--border-subtle)'
+          borderColor: isMyTurn ? 'var(--accent-border)' : 'var(--border-subtle)'
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <Users size={17} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} aria-hidden="true" />
+          <Users size={17} style={{ color: 'var(--champagne)', flexShrink: 0 }} aria-hidden="true" />
           <span className="font-display" style={{ fontWeight: 700, fontSize: 15 }}>
             {isMyTurn
               ? 'Bạn cầm trịch lượt này'
@@ -171,12 +171,12 @@ export function MostLikelyView({
                     className="card-elevated"
                     style={{
                       padding: '8px 10px',
-                      borderColor: 'rgba(245, 158, 11, 0.35)',
+                      borderColor: 'var(--accent-border)',
                       fontSize: 13
                     }}
                   >
                     <span style={{ color: 'var(--text-muted)' }}>Xem trước: </span>
-                    <strong style={{ color: 'var(--accent-primary)', overflowWrap: 'anywhere' }}>
+                    <strong style={{ color: 'var(--accent-text)', overflowWrap: 'anywhere' }}>
                       {customPreviewText}
                     </strong>
                   </div>
@@ -243,7 +243,7 @@ export function MostLikelyView({
                       ? 'var(--accent-subtle)'
                       : 'var(--bg-elevated)',
                   borderColor: isWinner || isSelected
-                    ? 'var(--accent-primary)'
+                    ? 'var(--accent-border)'
                     : 'var(--border-subtle)',
                   color: 'var(--text-primary)'
                 }}
@@ -273,14 +273,14 @@ export function MostLikelyView({
                   {isWinner && (
                     <Crown
                       size={15}
-                      style={{ color: 'var(--accent-primary)', flexShrink: 0 }}
+                      style={{ color: 'var(--champagne)', flexShrink: 0 }}
                       aria-hidden="true"
                     />
                   )}
                   {!state.revealed && isSelected && (
                     <Check
                       size={15}
-                      style={{ color: 'var(--accent-primary)', flexShrink: 0 }}
+                      style={{ color: 'var(--accent-text)', flexShrink: 0 }}
                       aria-hidden="true"
                     />
                   )}
@@ -291,9 +291,9 @@ export function MostLikelyView({
                     fontSize: 12,
                     fontWeight: 600,
                     color: isWinner
-                      ? 'var(--accent-primary)'
+                      ? 'var(--champagne)'
                       : playerHasVoted && !state.revealed
-                        ? 'var(--status-success)'
+                        ? 'var(--status-success-text)'
                         : 'var(--text-muted)'
                   }}
                 >
@@ -334,14 +334,14 @@ export function MostLikelyView({
                       className="card-elevated"
                       style={{
                         padding: '10px 12px',
-                        borderColor: isWin ? 'var(--accent-primary)' : 'var(--border-subtle)',
+                        borderColor: isWin ? 'var(--accent-border)' : 'var(--border-subtle)',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 4
                       }}
                     >
                       <div className="row-between">
-                        <strong style={{ fontSize: 14, color: isWin ? 'var(--accent-primary)' : 'var(--text-primary)' }}>
+                        <strong style={{ fontSize: 14, color: isWin ? 'var(--champagne)' : 'var(--text-primary)' }}>
                           {target.nickname} ({voters.length} phiếu)
                         </strong>
                         {isWin && <span className="pill pill-accent">+1 ngụm</span>}
@@ -408,7 +408,7 @@ export function MostLikelyView({
           >
             {state.revealed
               ? `Chờ ${turnPlayer?.nickname ?? 'bạn chơi'} qua câu tiếp theo...`
-              : `Đã vote ${state.votedPlayerIds.length}/${room.players.length} — Chờ mở kết quả`}
+              : `Đã vote ${state.votedPlayerIds.length}/${room.players.length}, chờ mở kết quả`}
           </div>
         )}
       </div>

@@ -36,7 +36,7 @@ export function PartyDock({
         onClick={onAddSip}
         data-testid="sip-btn"
       >
-        <GlassWater size={18} color="#F59E0B" aria-hidden="true" />
+        <GlassWater size={18} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
         <span>+1 Ngụm</span>
       </button>
 
@@ -46,7 +46,7 @@ export function PartyDock({
         onClick={onOpenFeed}
         data-testid="feed-btn"
       >
-        <MessageCircle size={18} color="#38BDF8" aria-hidden="true" />
+        <MessageCircle size={18} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
         <span>Nhắn Bàn</span>
         {unreadFeedCount > 0 && (
           <span className="dock-badge" aria-label={`${unreadFeedCount} tin mới`}>
@@ -61,7 +61,7 @@ export function PartyDock({
         onClick={onOpenShare}
         data-testid="share-btn"
       >
-        <Share2 size={18} color="#22C55E" aria-hidden="true" />
+        <Share2 size={18} style={{ color: 'var(--status-success-text)' }} aria-hidden="true" />
         <span>Mời Bạn</span>
       </button>
     </nav>

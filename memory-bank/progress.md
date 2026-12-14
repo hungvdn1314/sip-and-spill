@@ -11,6 +11,7 @@
 - [x] Production build (`npm run build`), unit + 10-client WS & Serverless HTTP integration tests (`npm test`: 23/23), Playwright mobile & 2-browser E2E (`npm run test:e2e`: 3/3), and Vercel + Docker + Render configs (`vercel.json`, `api/index.ts`, `Dockerfile`, `render.yaml`, `.env.example`, `DEPLOY.md`).
 - [x] `memory-bank/` (6 files) and root `MISTAKES.md` initialized.
 - [x] Project renamed to `sip-and-spill` (**Sip & Spill**), Git initialized on `main`, and pushed to public GitHub repo `hungvdn1314/sip-and-spill`.
+- [x] Full UI redesign **Midnight Velvet & Ember** (`DESIGN.md` v2.0.0, 3-layer CSS tokens, floating glass dock, `HeroCardFan`, `deep-talk-keepsake`, `spy-envelope-card`) + real SVG playing-card suit icons (`♠ ♥ ♦ ♣`) in `Bài Hoàng Đế` (`PlayingCardVisual.tsx`).
 
 ## 🔄 In Progress
 - [ ] Live local preview & user hands-on testing on `http://localhost:3000`.
