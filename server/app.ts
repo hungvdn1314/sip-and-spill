@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import express, { type Express, type Request, type Response } from 'express';
 import type { ClientMessage } from '../shared/protocol';
+import { PersistenceUnavailableError } from './persistence';
 import { RoomStore, type RoomStoreOptions } from './roomStore';
 import { attachWsHub, type WsHubHandle } from './wsHub';
 
@@ -40,6 +41,39 @@ function getAuthHeaders(req: Request): {
   };
 }
 
+type AuthMutationResult =
+  | { ok: false; status: number; body: Record<string, unknown> }
+  | { ok: true; playerId: string; sessionToken: string; room: unknown };
+
+interface MessageHttpResult {
+  status: number;
+  body: Record<string, unknown>;
+}
+
+function asyncRoute(
+  handler: (req: Request, res: Response) => Promise<void>
+): (req: Request, res: Response) => void {
+  return (req, res) => {
+    void handler(req, res).catch((err: unknown) => {
+      if (res.headersSent) {
+        return;
+      }
+      if (err instanceof PersistenceUnavailableError) {
+        res.status(503).json({
+          code: 'STORAGE_UNAVAILABLE',
+          message: err.message
+        });
+        return;
+      }
+      console.error('[API] Unhandled route error:', err);
+      res.status(500).json({
+        code: 'STORAGE_UNAVAILABLE',
+        message: 'Lỗi máy chủ tạm thời, vui lòng thử lại.'
+      });
+    });
+  };
+}
+
 export function createApp(roomStore: RoomStore): Express {
   const app = express();
   app.set('trust proxy', 1);
@@ -51,312 +85,448 @@ export function createApp(roomStore: RoomStore): Express {
   });
 
   app.get('/health', (_req: Request, res: Response) => {
-    res.status(200).json({
+    const storage = roomStore.getStorageName();
+    const payload: Record<string, unknown> = {
       ok: true,
       mode: roomStore.isServerlessMode() ? 'serverless-http' : 'node-ws',
-      storage: roomStore.getStorageName(),
+      storage,
       roomsCount: roomStore.getRoomsCount(),
       uptimeSeconds: Math.floor(process.uptime())
-    });
+    };
+    if (roomStore.isServerlessMode() && storage === 'memory') {
+      payload.storageWarning =
+        'Đang chạy chế độ serverless nhưng chưa cấu hình Upstash Redis; phòng có thể mất khi instance ngủ.';
+    }
+    res.status(200).json(payload);
   });
 
   app.get('/api/config', (_req: Request, res: Response) => {
-    res.status(200).json({
+    const storage = roomStore.getStorageName();
+    const payload: {
+      transport: 'http' | 'ws';
+      storage: string;
+      storageWarning?: string;
+    } = {
       transport: roomStore.isServerlessMode() ? 'http' : 'ws',
-      storage: roomStore.getStorageName()
-    });
+      storage
+    };
+    if (Boolean(process.env.VERCEL) && storage === 'memory') {
+      payload.storageWarning =
+        'Máy chủ đang dùng bộ nhớ tạm (chưa cấu hình Upstash Redis). Phòng chơi có thể mất khi serverless tự ngủ.';
+    }
+    res.status(200).json(payload);
   });
 
-  app.post('/api/rooms', async (req: Request, res: Response) => {
-    const body = (req.body ?? {}) as { nickname?: unknown; avatarId?: unknown };
-    const result = roomStore.createRoom(body.nickname, body.avatarId);
-    if (!result.ok) {
-      res.status(400).json({ error: result.error });
-      return;
-    }
-
-    await roomStore.persistRoom(result.roomCode);
-
-    res.status(201).json({
-      roomCode: result.roomCode,
-      playerId: result.playerId,
-      sessionToken: result.sessionToken,
-      room: result.room
-    });
-  });
-
-  app.get('/api/rooms/:code', async (req: Request, res: Response) => {
-    const rawCode = getParam(req, 'code');
-    await roomStore.ensureRoomLoaded(rawCode, {
-      forceRefresh: roomStore.isServerlessMode()
-    });
-    const info = roomStore.getRoomInfo(rawCode);
-    if (!info.exists) {
-      res.status(404).json({ exists: false });
-      return;
-    }
-    res.status(200).json(info);
-  });
-
-  app.post('/api/rooms/:code/join', async (req: Request, res: Response) => {
-    const rawCode = getParam(req, 'code');
-    await roomStore.ensureRoomLoaded(rawCode, {
-      forceRefresh: roomStore.isServerlessMode()
-    });
-
-    const body = (req.body ?? {}) as { nickname?: unknown; avatarId?: unknown };
-    const result = roomStore.joinRoom(rawCode, body.nickname, body.avatarId);
-    if (!result.ok) {
-      const status = result.code === 'ROOM_NOT_FOUND' ? 404 : 400;
-      res.status(status).json({ code: result.code, message: result.message });
-      return;
-    }
-
-    await roomStore.persistRoom(rawCode);
-    res.status(201).json({
-      playerId: result.playerId,
-      sessionToken: result.sessionToken,
-      room: result.room
-    });
-  });
-
-  app.post('/api/rooms/:code/rejoin', async (req: Request, res: Response) => {
-    const rawCode = getParam(req, 'code');
-    await roomStore.ensureRoomLoaded(rawCode, {
-      forceRefresh: roomStore.isServerlessMode()
-    });
-
-    const body = (req.body ?? {}) as { playerId?: unknown; sessionToken?: unknown };
-    if (typeof body.playerId !== 'string' || typeof body.sessionToken !== 'string') {
-      res.status(400).json({
-        code: 'INVALID_MESSAGE',
-        message: 'Thông tin khôi phục phiên không hợp lệ.'
-      });
-      return;
-    }
-
-    const result = roomStore.rejoinRoom(rawCode, body.playerId, body.sessionToken);
-    if (!result.ok) {
-      const status =
-        result.code === 'ROOM_NOT_FOUND'
-          ? 404
-          : result.code === 'SESSION_EXPIRED'
-            ? 401
-            : 400;
-      res.status(status).json({ code: result.code, message: result.message });
-      return;
-    }
-
-    await roomStore.persistRoom(rawCode);
-    res.status(200).json({
-      playerId: result.playerId,
-      sessionToken: result.sessionToken,
-      room: result.room
-    });
-  });
-
-  app.get('/api/rooms/:code/state', async (req: Request, res: Response) => {
-    const rawCode = getParam(req, 'code');
-    const { playerId, sessionToken } = getAuthHeaders(req);
-
-    await roomStore.ensureRoomLoaded(rawCode, {
-      forceRefresh: roomStore.isServerlessMode()
-    });
-
-    if (!roomStore.getRoomInfo(rawCode).exists) {
-      res.status(404).json({
-        code: 'ROOM_NOT_FOUND',
-        message: 'Bàn tiệc này không còn hoạt động.'
-      });
-      return;
-    }
-
-    if (!playerId || !sessionToken || !roomStore.validatePlayerSession(rawCode, playerId, sessionToken)) {
-      res.status(401).json({
-        code: 'SESSION_EXPIRED',
-        message: 'Phiên kết nối không còn hợp lệ, hãy tham gia lại.'
-      });
-      return;
-    }
-
-    const presence = roomStore.touchPlayerPresence(rawCode, playerId);
-    if (presence.changed) {
-      await roomStore.persistRoom(rawCode);
-    }
-
-    if (!presence.room) {
-      res.status(404).json({
-        code: 'ROOM_NOT_FOUND',
-        message: 'Bàn tiệc này không còn hoạt động.'
-      });
-      return;
-    }
-
-    const sinceRaw = typeof req.query.since === 'string' ? Number(req.query.since) : NaN;
-    const lastCheersId =
-      typeof req.query.lastCheersId === 'string' ? req.query.lastCheersId : '';
-
-    if (
-      Number.isFinite(sinceRaw) &&
-      sinceRaw === presence.room.stateVersion &&
-      (!presence.latestCheers || presence.latestCheers.id === lastCheersId)
-    ) {
-      res.status(200).json({
-        unchanged: true,
-        stateVersion: presence.room.stateVersion,
-        latestCheers: presence.latestCheers
-      });
-      return;
-    }
-
-    res.status(200).json({
-      unchanged: false,
-      room: presence.room,
-      latestCheers: presence.latestCheers
-    });
-  });
-
-  app.post('/api/rooms/:code/message', async (req: Request, res: Response) => {
-    const rawCode = getParam(req, 'code');
-    const { playerId, sessionToken } = getAuthHeaders(req);
-
-    await roomStore.ensureRoomLoaded(rawCode, {
-      forceRefresh: roomStore.isServerlessMode()
-    });
-
-    if (!roomStore.getRoomInfo(rawCode).exists) {
-      res.status(404).json({
-        code: 'ROOM_NOT_FOUND',
-        message: 'Bàn tiệc này không còn hoạt động.'
-      });
-      return;
-    }
-
-    if (!playerId || !sessionToken || !roomStore.validatePlayerSession(rawCode, playerId, sessionToken)) {
-      res.status(401).json({
-        code: 'SESSION_EXPIRED',
-        message: 'Phiên kết nối không còn hợp lệ, hãy tham gia lại.'
-      });
-      return;
-    }
-
-    roomStore.touchPlayerPresence(rawCode, playerId);
-
-    const msg = req.body as ClientMessage | undefined;
-    if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') {
-      res.status(400).json({
-        code: 'INVALID_MESSAGE',
-        message: 'Thiếu loại thông điệp hợp lệ.'
-      });
-      return;
-    }
-
-    if (msg.type === 'room:leave') {
-      const updated = roomStore.leaveRoom(rawCode, playerId);
-      await roomStore.persistRoom(rawCode);
-      res.status(200).json({ ok: true, room: updated });
-      return;
-    }
-
-    if (msg.type === 'party:cheers') {
-      const result = roomStore.partyCheers(
-        rawCode,
-        playerId,
-        typeof msg.targetPlayerId === 'string' ? msg.targetPlayerId : undefined
-      );
+  app.post(
+    '/api/rooms',
+    asyncRoute(async (req: Request, res: Response) => {
+      const body = (req.body ?? {}) as { nickname?: unknown; avatarId?: unknown };
+      const result = await roomStore.createRoomPersistent(body.nickname, body.avatarId);
       if (!result.ok) {
-        res.status(400).json({ code: result.code, message: result.message });
+        res.status(400).json({ error: result.error });
         return;
       }
-      await roomStore.persistRoom(rawCode);
-      res.status(200).json({ ok: true, room: result.room, cheers: result.cheers });
-      return;
-    }
 
-    let result:
-      | { ok: true; room: unknown; changed?: boolean }
-      | { ok: false; code: string; message: string };
+      res.status(201).json({
+        roomCode: result.roomCode,
+        playerId: result.playerId,
+        sessionToken: result.sessionToken,
+        room: result.room
+      });
+    })
+  );
 
-    switch (msg.type) {
-      case 'party:shout':
-        result = roomStore.partyShout(rawCode, playerId, msg.message);
-        break;
-      case 'party:set_mood':
-        result = roomStore.partySetMood(rawCode, playerId, msg.mood);
-        break;
-      case 'party:add_sip':
-        result = roomStore.partyAddSip(rawCode, playerId, msg.delta);
-        break;
-      case 'host:start_game':
-        result = roomStore.hostStartGame(rawCode, playerId, msg.gameId, msg.options);
-        break;
-      case 'host:end_to_lobby':
-        result = roomStore.hostEndToLobby(rawCode, playerId);
-        break;
-      case 'host:replay_game':
-        result = roomStore.hostReplayGame(rawCode, playerId);
-        break;
-      case 'host:next_turn':
-        result = roomStore.hostNextTurn(rawCode, playerId);
-        break;
-      case 'host:kick':
-        if (typeof msg.targetPlayerId !== 'string') {
-          res.status(400).json({
-            code: 'INVALID_MESSAGE',
-            message: 'Thiếu ID người chơi cần mời ra.'
-          });
-          return;
-        }
-        result = roomStore.hostKick(rawCode, playerId, msg.targetPlayerId);
-        break;
-      case 'host:transfer_host':
-        if (typeof msg.targetPlayerId !== 'string') {
-          res.status(400).json({
-            code: 'INVALID_MESSAGE',
-            message: 'Thiếu ID người nhận quyền chủ phòng.'
-          });
-          return;
-        }
-        result = roomStore.hostTransferHost(rawCode, playerId, msg.targetPlayerId);
-        break;
-      case 'game:action':
-        if (
-          !msg.action ||
-          typeof msg.action !== 'object' ||
-          typeof msg.action.gameId !== 'string' ||
-          typeof msg.action.type !== 'string'
-        ) {
-          res.status(400).json({
-            code: 'INVALID_MESSAGE',
-            message: 'Hành động trò chơi không hợp lệ.'
-          });
-          return;
-        }
-        result = roomStore.applyGameAction(rawCode, playerId, msg.action);
-        break;
-      case 'ping':
-        res.status(200).json({ ok: true });
+  app.get(
+    '/api/rooms/:code',
+    asyncRoute(async (req: Request, res: Response) => {
+      const rawCode = getParam(req, 'code');
+      await roomStore.ensureRoomLoaded(rawCode, {
+        forceRefresh: roomStore.isServerlessMode()
+      });
+      const info = roomStore.getRoomInfo(rawCode);
+      if (!info.exists) {
+        res.status(404).json({ exists: false });
         return;
-      default:
+      }
+      res.status(200).json(info);
+    })
+  );
+
+  app.post(
+    '/api/rooms/:code/join',
+    asyncRoute(async (req: Request, res: Response) => {
+      const rawCode = getParam(req, 'code');
+      const body = (req.body ?? {}) as { nickname?: unknown; avatarId?: unknown };
+
+      const outcome = await roomStore.runAtomicMutation<AuthMutationResult>(rawCode, () => {
+        const result = roomStore.joinRoom(rawCode, body.nickname, body.avatarId);
+        if (!result.ok) {
+          const status = result.code === 'ROOM_NOT_FOUND' ? 404 : 400;
+          return {
+            shouldPersist: false,
+            result: {
+              ok: false,
+              status,
+              body: { code: result.code, message: result.message }
+            }
+          };
+        }
+        return {
+          shouldPersist: true,
+          result: {
+            ok: true,
+            playerId: result.playerId,
+            sessionToken: result.sessionToken,
+            room: result.room
+          }
+        };
+      });
+
+      if (!outcome.ok) {
+        res.status(outcome.status).json(outcome.body);
+        return;
+      }
+
+      await roomStore.recordPresenceHeartbeat(rawCode, outcome.playerId);
+      res.status(201).json({
+        playerId: outcome.playerId,
+        sessionToken: outcome.sessionToken,
+        room: outcome.room
+      });
+    })
+  );
+
+  app.post(
+    '/api/rooms/:code/rejoin',
+    asyncRoute(async (req: Request, res: Response) => {
+      const rawCode = getParam(req, 'code');
+      const body = (req.body ?? {}) as { playerId?: unknown; sessionToken?: unknown };
+      if (typeof body.playerId !== 'string' || typeof body.sessionToken !== 'string') {
         res.status(400).json({
           code: 'INVALID_MESSAGE',
-          message: 'Lệnh không được hỗ trợ.'
+          message: 'Thông tin khôi phục phiên không hợp lệ.'
         });
         return;
-    }
+      }
 
-    if (!result.ok) {
-      const status = result.code === 'UNAUTHORIZED' ? 403 : 400;
-      res.status(status).json({ code: result.code, message: result.message });
-      return;
-    }
+      const pid = body.playerId;
+      const tok = body.sessionToken;
 
-    if (result.changed !== false) {
-      await roomStore.persistRoom(rawCode);
-    }
+      const outcome = await roomStore.runAtomicMutation<AuthMutationResult>(rawCode, () => {
+        const result = roomStore.rejoinRoom(rawCode, pid, tok);
+        if (!result.ok) {
+          const status =
+            result.code === 'ROOM_NOT_FOUND'
+              ? 404
+              : result.code === 'SESSION_EXPIRED'
+                ? 401
+                : 400;
+          return {
+            shouldPersist: false,
+            result: {
+              ok: false,
+              status,
+              body: { code: result.code, message: result.message }
+            }
+          };
+        }
+        return {
+          shouldPersist: true,
+          result: {
+            ok: true,
+            playerId: result.playerId,
+            sessionToken: result.sessionToken,
+            room: result.room
+          }
+        };
+      });
 
-    res.status(200).json({ ok: true, room: result.room });
-  });
+      if (!outcome.ok) {
+        res.status(outcome.status).json(outcome.body);
+        return;
+      }
+
+      await roomStore.recordPresenceHeartbeat(rawCode, outcome.playerId);
+      res.status(200).json({
+        playerId: outcome.playerId,
+        sessionToken: outcome.sessionToken,
+        room: outcome.room
+      });
+    })
+  );
+
+  app.get(
+    '/api/rooms/:code/state',
+    asyncRoute(async (req: Request, res: Response) => {
+      const rawCode = getParam(req, 'code');
+      const { playerId, sessionToken } = getAuthHeaders(req);
+
+      const polled = await roomStore.pollRoomStateServerless(
+        rawCode,
+        playerId || null,
+        sessionToken || null
+      );
+
+      if (polled.status === 'not_found') {
+        res.status(404).json({
+          code: 'ROOM_NOT_FOUND',
+          message: 'Bàn tiệc này không còn hoạt động.'
+        });
+        return;
+      }
+      if (polled.status === 'unauthorized') {
+        res.status(401).json({
+          code: 'SESSION_EXPIRED',
+          message: 'Phiên kết nối không còn hợp lệ, hãy tham gia lại.'
+        });
+        return;
+      }
+
+      const sinceRaw = typeof req.query.since === 'string' ? Number(req.query.since) : NaN;
+      const lastCheersId =
+        typeof req.query.lastCheersId === 'string' ? req.query.lastCheersId : '';
+
+      if (
+        Number.isFinite(sinceRaw) &&
+        sinceRaw === polled.room.stateVersion &&
+        (!polled.latestCheers || polled.latestCheers.id === lastCheersId)
+      ) {
+        res.status(200).json({
+          unchanged: true,
+          stateVersion: polled.room.stateVersion,
+          latestCheers: polled.latestCheers
+        });
+        return;
+      }
+
+      res.status(200).json({
+        unchanged: false,
+        room: polled.room,
+        latestCheers: polled.latestCheers
+      });
+    })
+  );
+
+  app.post(
+    '/api/rooms/:code/message',
+    asyncRoute(async (req: Request, res: Response) => {
+      const rawCode = getParam(req, 'code');
+      const { playerId, sessionToken } = getAuthHeaders(req);
+      const msg = req.body as ClientMessage | undefined;
+
+      if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') {
+        res.status(400).json({
+          code: 'INVALID_MESSAGE',
+          message: 'Thiếu loại thông điệp hợp lệ.'
+        });
+        return;
+      }
+
+      if (msg.type === 'ping') {
+        await roomStore.ensureRoomLoaded(rawCode, {
+          forceRefresh: roomStore.isServerlessMode()
+        });
+        if (!roomStore.getRoomInfo(rawCode).exists) {
+          res.status(404).json({
+            code: 'ROOM_NOT_FOUND',
+            message: 'Bàn tiệc này không còn hoạt động.'
+          });
+          return;
+        }
+        if (
+          !playerId ||
+          !sessionToken ||
+          !roomStore.validatePlayerSession(rawCode, playerId, sessionToken)
+        ) {
+          res.status(401).json({
+            code: 'SESSION_EXPIRED',
+            message: 'Phiên kết nối không còn hợp lệ, hãy tham gia lại.'
+          });
+          return;
+        }
+        await roomStore.recordPresenceHeartbeat(rawCode, playerId);
+        res.status(200).json({ ok: true });
+        return;
+      }
+
+      const outcome = await roomStore.runAtomicMutation<MessageHttpResult>(rawCode, () => {
+        if (!roomStore.getRoomInfo(rawCode).exists) {
+          return {
+            shouldPersist: false,
+            result: {
+              status: 404,
+              body: {
+                code: 'ROOM_NOT_FOUND',
+                message: 'Bàn tiệc này không còn hoạt động.'
+              }
+            }
+          };
+        }
+
+        if (
+          !playerId ||
+          !sessionToken ||
+          !roomStore.validatePlayerSession(rawCode, playerId, sessionToken)
+        ) {
+          return {
+            shouldPersist: false,
+            result: {
+              status: 401,
+              body: {
+                code: 'SESSION_EXPIRED',
+                message: 'Phiên kết nối không còn hợp lệ, hãy tham gia lại.'
+              }
+            }
+          };
+        }
+
+        const presence = roomStore.touchPlayerPresence(rawCode, playerId);
+
+        if (msg.type === 'room:leave') {
+          const updated = roomStore.leaveRoom(rawCode, playerId);
+          return {
+            shouldPersist: true,
+            result: { status: 200, body: { ok: true, room: updated } }
+          };
+        }
+
+        if (msg.type === 'party:cheers') {
+          const result = roomStore.partyCheers(
+            rawCode,
+            playerId,
+            typeof msg.targetPlayerId === 'string' ? msg.targetPlayerId : undefined
+          );
+          if (!result.ok) {
+            return {
+              shouldPersist: presence.changed,
+              result: {
+                status: 400,
+                body: { code: result.code, message: result.message }
+              }
+            };
+          }
+          return {
+            shouldPersist: true,
+            result: {
+              status: 200,
+              body: { ok: true, room: result.room, cheers: result.cheers }
+            }
+          };
+        }
+
+        let result:
+          | { ok: true; room: unknown; changed?: boolean }
+          | { ok: false; code: string; message: string };
+
+        switch (msg.type) {
+          case 'party:shout':
+            result = roomStore.partyShout(rawCode, playerId, msg.message);
+            break;
+          case 'party:set_mood':
+            result = roomStore.partySetMood(rawCode, playerId, msg.mood);
+            break;
+          case 'party:add_sip':
+            result = roomStore.partyAddSip(rawCode, playerId, msg.delta);
+            break;
+          case 'host:start_game':
+            result = roomStore.hostStartGame(rawCode, playerId, msg.gameId, msg.options);
+            break;
+          case 'host:end_to_lobby':
+            result = roomStore.hostEndToLobby(rawCode, playerId);
+            break;
+          case 'host:replay_game':
+            result = roomStore.hostReplayGame(rawCode, playerId);
+            break;
+          case 'host:next_turn':
+            result = roomStore.hostNextTurn(rawCode, playerId);
+            break;
+          case 'host:kick':
+            if (typeof msg.targetPlayerId !== 'string') {
+              return {
+                shouldPersist: presence.changed,
+                result: {
+                  status: 400,
+                  body: {
+                    code: 'INVALID_MESSAGE',
+                    message: 'Thiếu ID người chơi cần mời ra.'
+                  }
+                }
+              };
+            }
+            result = roomStore.hostKick(rawCode, playerId, msg.targetPlayerId);
+            break;
+          case 'host:transfer_host':
+            if (typeof msg.targetPlayerId !== 'string') {
+              return {
+                shouldPersist: presence.changed,
+                result: {
+                  status: 400,
+                  body: {
+                    code: 'INVALID_MESSAGE',
+                    message: 'Thiếu ID người nhận quyền chủ phòng.'
+                  }
+                }
+              };
+            }
+            result = roomStore.hostTransferHost(rawCode, playerId, msg.targetPlayerId);
+            break;
+          case 'game:action':
+            if (
+              !msg.action ||
+              typeof msg.action !== 'object' ||
+              typeof msg.action.gameId !== 'string' ||
+              typeof msg.action.type !== 'string'
+            ) {
+              return {
+                shouldPersist: presence.changed,
+                result: {
+                  status: 400,
+                  body: {
+                    code: 'INVALID_MESSAGE',
+                    message: 'Hành động trò chơi không hợp lệ.'
+                  }
+                }
+              };
+            }
+            result = roomStore.applyGameAction(rawCode, playerId, msg.action);
+            break;
+          default:
+            return {
+              shouldPersist: presence.changed,
+              result: {
+                status: 400,
+                body: {
+                  code: 'INVALID_MESSAGE',
+                  message: 'Lệnh không được hỗ trợ.'
+                }
+              }
+            };
+        }
+
+        if (!result.ok) {
+          const status = result.code === 'UNAUTHORIZED' ? 403 : 400;
+          return {
+            shouldPersist: presence.changed,
+            result: {
+              status,
+              body: { code: result.code, message: result.message }
+            }
+          };
+        }
+
+        return {
+          shouldPersist: presence.changed || result.changed !== false,
+          result: { status: 200, body: { ok: true, room: result.room } }
+        };
+      });
+
+      if (outcome.status === 200 && playerId && msg.type !== 'room:leave') {
+        await roomStore.recordPresenceHeartbeat(rawCode, playerId);
+      }
+
+      res.status(outcome.status).json(outcome.body);
+    })
+  );
 
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API route not found' });

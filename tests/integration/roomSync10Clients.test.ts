@@ -3,6 +3,7 @@ import { WebSocket } from 'ws';
 import type { ClientMessage, ServerMessage } from '../../shared/protocol';
 import type { AvatarId, KingsCupState, RoomSnapshot } from '../../shared/types';
 import { startServer, type StartedServer } from '../../server/app';
+import { InMemoryCasAdapter } from '../../server/persistence';
 
 interface WsClientHandle {
   ws: WebSocket;
@@ -754,5 +755,150 @@ describe('Serverless HTTP Mode & Cache-Control Verification (Vercel Compatible)'
     }
 
     expect(new Set(polledWords).size).toBe(2);
+  });
+});
+
+describe('Multi-Instance Serverless Concurrency & Persistence Resilience', () => {
+  let instanceA: StartedServer;
+  let instanceB: StartedServer;
+  const sharedAdapter = new InMemoryCasAdapter();
+
+  beforeAll(async () => {
+    instanceA = await startServer(0, '127.0.0.1', {
+      persistence: sharedAdapter,
+      isServerless: true
+    });
+    instanceB = await startServer(0, '127.0.0.1', {
+      persistence: sharedAdapter,
+      isServerless: true
+    });
+  });
+
+  afterAll(async () => {
+    await Promise.all([instanceA.close(), instanceB.close()]);
+  });
+
+  it('prevents lost updates across 10 concurrent players split across 2 serverless instances and returns 503 on transient outage', async () => {
+    const urlA = `http://127.0.0.1:${instanceA.port}`;
+    const urlB = `http://127.0.0.1:${instanceB.port}`;
+
+    // Host creates room on Instance A
+    const createRes = await fetch(`${urlA}/api/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nickname: 'HostCas', avatarId: 'crown' })
+    });
+    expect(createRes.status).toBe(201);
+    const host = (await createRes.json()) as {
+      roomCode: string;
+      playerId: string;
+      sessionToken: string;
+    };
+
+    // 9 guests join simultaneously across Instance A and Instance B
+    const joinPromises = Array.from({ length: 9 }, (_, i) => {
+      const targetUrl = i % 2 === 0 ? urlB : urlA;
+      return fetch(`${targetUrl}/api/rooms/${host.roomCode}/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nickname: `Player${i + 2}`,
+          avatarId: 'beer'
+        })
+      }).then(async (res) => {
+        expect(res.status).toBe(201);
+        return (await res.json()) as { playerId: string; sessionToken: string };
+      });
+    });
+
+    const joinedGuests = await Promise.all(joinPromises);
+    const allPlayers = [host, ...joinedGuests];
+
+    // Verify all 10 players are present when queried from Instance B
+    const stateCheckRes = await fetch(`${urlB}/api/rooms/${host.roomCode}/state`, {
+      headers: {
+        'x-player-id': host.playerId,
+        'x-session-token': host.sessionToken
+      }
+    });
+    expect(stateCheckRes.status).toBe(200);
+    const stateCheck = (await stateCheckRes.json()) as { room: RoomSnapshot };
+    expect(stateCheck.room.players).toHaveLength(10);
+
+    // Host starts most_likely on Instance A
+    const startRes = await fetch(`${urlA}/api/rooms/${host.roomCode}/message`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-player-id': host.playerId,
+        'x-session-token': host.sessionToken
+      },
+      body: JSON.stringify({
+        type: 'host:start_game',
+        gameId: 'most_likely'
+      })
+    });
+    expect(startRes.status).toBe(200);
+
+    // All 10 players cast votes concurrently across Instance A and Instance B
+    const votePromises = allPlayers.map((p, idx) => {
+      const targetUrl = idx % 2 === 0 ? urlA : urlB;
+      return fetch(`${targetUrl}/api/rooms/${host.roomCode}/message`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-player-id': p.playerId,
+          'x-session-token': p.sessionToken
+        },
+        body: JSON.stringify({
+          type: 'game:action',
+          action: {
+            gameId: 'most_likely',
+            type: 'cast_vote',
+            targetPlayerId: host.playerId
+          }
+        })
+      }).then((res) => {
+        expect(res.status).toBe(200);
+      });
+    });
+    await Promise.all(votePromises);
+
+    const afterVotesRes = await fetch(`${urlB}/api/rooms/${host.roomCode}/state`, {
+      headers: {
+        'x-player-id': host.playerId,
+        'x-session-token': host.sessionToken
+      }
+    });
+    expect(afterVotesRes.status).toBe(200);
+    const afterVotes = (await afterVotesRes.json()) as { room: RoomSnapshot };
+    expect(afterVotes.room.gameState?.gameId).toBe('most_likely');
+    if (afterVotes.room.gameState?.gameId === 'most_likely') {
+      expect(afterVotes.room.gameState.votedPlayerIds).toHaveLength(10);
+    }
+
+    // Simulate transient Redis outage -> MUST return 503 STORAGE_UNAVAILABLE, NOT 404
+    sharedAdapter.simulateFailure.load = true;
+    const outageRes = await fetch(`${urlB}/api/rooms/${host.roomCode}/state`, {
+      headers: {
+        'x-player-id': host.playerId,
+        'x-session-token': host.sessionToken
+      }
+    });
+    expect(outageRes.status).toBe(503);
+    const outageBody = (await outageRes.json()) as { code: string };
+    expect(outageBody.code).toBe('STORAGE_UNAVAILABLE');
+
+    // Recover from Redis outage -> room state and all 10 players remain intact
+    sharedAdapter.simulateFailure.load = false;
+    const recoveredRes = await fetch(`${urlB}/api/rooms/${host.roomCode}/state`, {
+      headers: {
+        'x-player-id': host.playerId,
+        'x-session-token': host.sessionToken
+      }
+    });
+    expect(recoveredRes.status).toBe(200);
+    const recoveredData = (await recoveredRes.json()) as { room: RoomSnapshot };
+    expect(recoveredData.room.players).toHaveLength(10);
   });
 });

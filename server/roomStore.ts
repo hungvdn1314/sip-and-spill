@@ -46,8 +46,10 @@ import { syncReflexStageByClock } from './games/kingsCup';
 import { projectUndercoverStateForViewer } from './games/undercoverSpy';
 import {
   createDefaultPersistenceAdapter,
+  PersistenceUnavailableError,
   type PersistedRoomRecord,
-  type RoomPersistenceAdapter
+  type RoomPersistenceAdapter,
+  type SaveRoomOptions
 } from './persistence';
 
 const HOST_FAILOVER_DELAY_MS = 90_000;
@@ -123,11 +125,14 @@ export type RoomInfoResult =
 
 export class RoomStore {
   private readonly rooms = new Map<string, ServerRoomRecord>();
+  private readonly roomLocks = new Map<string, Promise<void>>();
+  private readonly lastPresencePersistAt = new Map<string, number>();
   private readonly reflexBeatMs: number;
   private readonly persistence: RoomPersistenceAdapter;
   private readonly serverlessMode: boolean;
   private onAsyncBroadcast: ((roomCode: string) => void) | null = null;
   private idCounter = 0;
+  private suppressAutoPersistDepth = 0;
 
   constructor(options?: RoomStoreOptions) {
     this.reflexBeatMs =
@@ -156,7 +161,11 @@ export class RoomStore {
   }
 
   private schedulePersistIfStateful(rawCode: string): void {
-    if (!this.serverlessMode && this.persistence.name !== 'memory') {
+    if (
+      this.suppressAutoPersistDepth === 0 &&
+      !this.serverlessMode &&
+      this.persistence.name !== 'memory'
+    ) {
       void this.persistRoom(rawCode);
     }
   }
@@ -282,6 +291,26 @@ export class RoomStore {
     }
   }
 
+  private async withRoomLock<T>(rawCode: string, task: () => Promise<T>): Promise<T> {
+    const code = normalizeRoomCode(rawCode);
+    const prev = this.roomLocks.get(code) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const chained = prev.then(() => gate, () => gate);
+    this.roomLocks.set(code, chained);
+    await prev.catch(() => {});
+    try {
+      return await task();
+    } finally {
+      release();
+      if (this.roomLocks.get(code) === chained) {
+        this.roomLocks.delete(code);
+      }
+    }
+  }
+
   async ensureRoomLoaded(
     rawCode: string,
     options?: { forceRefresh?: boolean }
@@ -309,21 +338,203 @@ export class RoomStore {
     }
 
     const hydrated = this.hydrateRecord(loaded, false);
+    if (this.persistence.loadPresence) {
+      try {
+        const presence = await this.persistence.loadPresence(code);
+        for (const [pid, seenAt] of Object.entries(presence)) {
+          const prev = hydrated.lastSeenByPlayerId.get(pid) ?? 0;
+          if (seenAt > prev) {
+            hydrated.lastSeenByPlayerId.set(pid, seenAt);
+          }
+        }
+      } catch {
+        // Presence read is best-effort when main room snapshot loaded cleanly
+      }
+    }
     this.rooms.set(code, hydrated);
     return true;
   }
 
-  async persistRoom(rawCode: string): Promise<void> {
+  async persistRoom(rawCode: string, options?: SaveRoomOptions): Promise<boolean> {
     if (this.persistence.name === 'memory') {
-      return;
+      return true;
     }
     const code = normalizeRoomCode(rawCode);
     const record = this.rooms.get(code);
     if (!record) {
       await this.persistence.deleteRoom(code);
+      return true;
+    }
+    const res = await this.persistence.saveRoom(this.serializeRecord(record), options);
+    return res.saved;
+  }
+
+  async recordPresenceHeartbeat(rawCode: string, playerId: string): Promise<void> {
+    if (this.persistence.name === 'memory' || !this.persistence.touchPresence) {
       return;
     }
-    await this.persistence.saveRoom(this.serializeRecord(record));
+    const code = normalizeRoomCode(rawCode);
+    const key = `${code}:${playerId}`;
+    const now = Date.now();
+    const lastSent = this.lastPresencePersistAt.get(key) ?? 0;
+    if (now - lastSent < 8_000) {
+      return;
+    }
+    this.lastPresencePersistAt.set(key, now);
+    try {
+      await this.persistence.touchPresence(code, playerId, now);
+    } catch {
+      // Heartbeat hash write failure is non-fatal
+    }
+  }
+
+  async createRoomPersistent(
+    nicknameRaw: unknown,
+    avatarIdRaw: unknown
+  ): Promise<CreateRoomResult> {
+    const maxAttempts = 5;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      let result: CreateRoomResult;
+      this.suppressAutoPersistDepth += 1;
+      try {
+        result = this.createRoom(nicknameRaw, avatarIdRaw);
+      } finally {
+        this.suppressAutoPersistDepth -= 1;
+      }
+      if (!result.ok || this.persistence.name === 'memory') {
+        return result;
+      }
+      try {
+        const saved = await this.persistRoom(result.roomCode, { onlyIfAbsent: true });
+        if (saved) {
+          return result;
+        }
+        this.rooms.delete(result.roomCode);
+      } catch (err) {
+        this.rooms.delete(result.roomCode);
+        throw err;
+      }
+    }
+    throw new PersistenceUnavailableError('Không thể khởi tạo mã bàn duy nhất, vui lòng thử lại.');
+  }
+
+  async runAtomicMutation<T>(
+    rawCode: string,
+    mutate: () => { shouldPersist: boolean; result: T },
+    maxRetries = 8
+  ): Promise<T> {
+    const code = normalizeRoomCode(rawCode);
+    return this.withRoomLock(code, async () => {
+      for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+        await this.ensureRoomLoaded(code, {
+          forceRefresh: this.serverlessMode || attempt > 0
+        });
+        const beforeVersion = this.rooms.get(code)?.stateVersion;
+        let outcome: { shouldPersist: boolean; result: T };
+        this.suppressAutoPersistDepth += 1;
+        try {
+          outcome = mutate();
+        } finally {
+          this.suppressAutoPersistDepth -= 1;
+        }
+        if (!outcome.shouldPersist || this.persistence.name === 'memory') {
+          return outcome.result;
+        }
+        if (!this.rooms.has(code)) {
+          await this.persistRoom(code);
+          return outcome.result;
+        }
+        const saved = await this.persistRoom(
+          code,
+          this.serverlessMode && beforeVersion !== undefined
+            ? { expectedStateVersion: beforeVersion }
+            : undefined
+        );
+        if (saved) {
+          return outcome.result;
+        }
+        if (attempt < maxRetries) {
+          await new Promise((resolve) =>
+            setTimeout(resolve, 10 + Math.floor(Math.random() * 25))
+          );
+        }
+      }
+      throw new PersistenceUnavailableError(
+        'Bàn tiệc đang có nhiều thao tác cùng lúc, vui lòng thử lại.'
+      );
+    });
+  }
+
+  async pollRoomStateServerless(
+    rawCode: string,
+    playerId: string | null,
+    sessionToken: string | null
+  ): Promise<
+    | { status: 'not_found' }
+    | { status: 'unauthorized' }
+    | {
+        status: 'ok';
+        room: RoomSnapshot;
+        latestCheers: CheersEvent | null;
+      }
+  > {
+    const code = normalizeRoomCode(rawCode);
+    await this.ensureRoomLoaded(code, { forceRefresh: this.serverlessMode });
+    if (!this.getRoomInfo(code).exists) {
+      return { status: 'not_found' };
+    }
+    if (!playerId || !sessionToken || !this.validatePlayerSession(code, playerId, sessionToken)) {
+      return { status: 'unauthorized' };
+    }
+
+    await this.recordPresenceHeartbeat(code, playerId);
+
+    const initialPresence = this.touchPlayerPresence(code, playerId);
+    if (!initialPresence.room) {
+      return { status: 'not_found' };
+    }
+
+    if (!initialPresence.changed || this.persistence.name === 'memory') {
+      return {
+        status: 'ok',
+        room: initialPresence.room,
+        latestCheers: initialPresence.latestCheers
+      };
+    }
+
+    const synced = await this.runAtomicMutation<
+      | null
+      | 'unauthorized'
+      | {
+          changed: boolean;
+          room: RoomSnapshot | null;
+          latestCheers: CheersEvent | null;
+        }
+    >(code, () => {
+      if (!this.getRoomInfo(code).exists) {
+        return { shouldPersist: false, result: null };
+      }
+      if (!this.validatePlayerSession(code, playerId, sessionToken)) {
+        return { shouldPersist: false, result: 'unauthorized' };
+      }
+      const p = this.touchPlayerPresence(code, playerId);
+      return { shouldPersist: p.changed, result: p };
+    });
+
+    if (synced === null) {
+      return { status: 'not_found' };
+    }
+    if (synced === 'unauthorized') {
+      return { status: 'unauthorized' };
+    }
+    if (!synced.room) {
+      return { status: 'not_found' };
+    }
+    return {
+      status: 'ok',
+      room: synced.room,
+      latestCheers: synced.latestCheers
+    };
   }
 
   validatePlayerSession(
@@ -930,6 +1141,7 @@ export class RoomStore {
           const promoted = this.promoteNextHost(current, playerId);
           if (promoted) {
             current.stateVersion += 1;
+            this.schedulePersistIfStateful(code);
             onHostFailover?.(this.toSnapshot(current));
           }
         }, HOST_FAILOVER_DELAY_MS);
@@ -938,6 +1150,7 @@ export class RoomStore {
     }
 
     record.stateVersion += 1;
+    this.schedulePersistIfStateful(code);
     return this.toSnapshot(record);
   }
 
@@ -1463,6 +1676,7 @@ export class RoomStore {
     record.players = remaining;
     record.tokensByPlayerId.delete(targetPlayerId);
     record.cheersCooldownByPlayerId.delete(targetPlayerId);
+    record.lastSeenByPlayerId.delete(targetPlayerId);
     this.pushFeed(
       record,
       'system',

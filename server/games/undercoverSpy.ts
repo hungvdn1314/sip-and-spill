@@ -42,8 +42,8 @@ export function initUndercoverSpyState(
   privateState: PrivateGameState,
   requestedSpyCount?: 1 | 2 | 3
 ): UndercoverSpyState {
-  const activePlayers = room.players.filter((p) => p.connected);
-  const participants = activePlayers.length > 0 ? activePlayers : room.players;
+  // Chia bài cho toàn bộ người đang ngồi trong bàn kể cả ai tạm tắt màn hình / chuyển app
+  const participants = room.players;
   const participantIds = participants.map((p) => p.id);
   const spyCount = resolveSpyCount(participantIds.length, requestedSpyCount);
 
@@ -60,7 +60,7 @@ export function initUndercoverSpyState(
     usedPairIds: usedIds
   };
 
-  const firstPlayer = participants[0];
+  const firstPlayer = participants.find((p) => p.connected) ?? participants[0];
   return {
     gameId: 'undercover_spy',
     round: 1,

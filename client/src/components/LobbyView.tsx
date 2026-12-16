@@ -174,7 +174,7 @@ export function LobbyView({
           <h2 style={{ fontSize: 20 }}>
             {isHost ? 'Chọn Trò Chơi Khai Tiệc' : 'Các Trò Chơi Trong Bàn'}
           </h2>
-          <span className="pill">Không tính giờ</span>
+          <span className="pill">5 Trò Chơi</span>
         </div>
 
         <div className="game-grid">

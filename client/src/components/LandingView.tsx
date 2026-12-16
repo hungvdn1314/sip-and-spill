@@ -96,7 +96,7 @@ export function LandingView({
             </div>
 
             <p className="landing-subtitle">
-              Thay bộ bài giấy, vừa chơi vừa tâm sự và hô 1-2-3 Zô cùng cả bàn theo thời gian thực. Không đồng hồ đếm ngược, chơi theo nhịp cuộc vui.
+              Thay bộ bài giấy, vừa chơi vừa tâm sự và hô 1-2-3 Zô cùng cả bàn theo thời gian thực — mở bàn là nhập cuộc ngay.
             </p>
           </section>
 

@@ -35,7 +35,9 @@ export type ErrorCode =
   | 'NOT_YOUR_TURN'
   | 'INVALID_ACTION'
   | 'RATE_LIMITED'
-  | 'SESSION_EXPIRED';
+  | 'SESSION_EXPIRED'
+  | 'STORAGE_UNAVAILABLE'
+  | 'TAB_REPLACED';
 
 export type ServerMessage =
   | { type: 'room:welcome'; playerId: string; sessionToken: string; room: RoomSnapshot }

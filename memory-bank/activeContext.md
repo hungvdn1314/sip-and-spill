@@ -4,30 +4,33 @@
 > It's the first thing the agent reads when a new session starts.
 
 ## Current Task
-- Completed: Locked **Option 3 — Midnight Velvet & Ember** (`DESIGN.md` v2.0.0) into production React/CSS across all screens, modals, drawers, and 6 games, with **real physical SVG playing-card suit icons (`♠ ♥ ♦ ♣`)** replacing text suit names in `Bài Hoàng Đế`.
+- Completed: Full **"100% Party-Proof" Concurrency & Mobile Lifecycle Hardening** across persistence, serverless CAS locking, multi-tab coordination, mobile sleep/wakeup recovery, Wake Lock, in-app WebView helper, game-flow edge cases, and copy cleanup.
 
 ## Recent Changes
-- 2026-12-14: Completed full v1 implementation via Teamwork, added `shared/formatting.ts`, expanded to 6 games (`kings_cup` 52-card + Rank 5 3-2-1 + Rank 9 "Nối Chữ", `undercover_spy` with per-socket secret isolation, `deep_talk` 105 questions, `truth_or_dare`, `most_likely`, `never_have_i_ever`).
-- 2026-12-14: Rebranded to **Sip & Spill**, built `server/persistence.ts` (Upstash Redis REST + atomic FileSnapshot), added Vercel Serverless API (`api/index.ts`, `vercel.json`), upgraded `wsClient.ts` dual-transport (`ws` + adaptive HTTP polling), hardened `wsHub.ts` & `LobbyView`.
-- 2026-12-14: Renamed remaining project metadata to `sip-and-spill`, initialized Git on `main`, and pushed public GitHub repository `hungvdn1314/sip-and-spill` (`5360c5d`).
-- 2026-12-14: Ran 3-option interactive design preview, then implemented the user-selected & elevated **Midnight Velvet & Ember** redesign (`index.html`, `client/src/styles/tokens.css`, `client/src/styles/global.css`, `client/src/components/PlayingCardVisual.tsx`, `KingsCupView.tsx`, and harmonized all views/modals/drawers + `DESIGN.md` v2.0.0).
+- 2026-12-16: Hardened **Sip & Spill** for 10+ concurrent players on Vercel Serverless + Upstash Redis and unreliable mobile networks:
+  - Added Upstash Redis Lua `EVAL` CAS optimistic locking on `stateVersion` + `SET ... NX` room creation + `HSET`/`EXPIRE`/`HGETALL` conflict-free presence heartbeats (`server/persistence.ts`, `server/roomStore.ts`), `runAtomicMutation` retry loop, and `PersistenceUnavailableError` -> HTTP `503 STORAGE_UNAVAILABLE` (`server/app.ts`, `shared/protocol.ts`) so transient storage hiccups never false-trigger `404` session loss.
+  - Added cross-tab synchronization (`BroadcastChannel` + `storage` fallback) and `4002` -> `TAB_REPLACED` handling without wiping `localStorage`, plus a `"Chơi Tiếp Ở Tab Này"` recovery banner (`client/src/lib/wsClient.ts`, `client/src/App.tsx`).
+  - Added fast mobile wakeup (`visibilitychange`, `pageshow`, `focus`, `online`), `2.5s` wakeup ping timeout, `45s` stale socket reconnect, `rejoinCredentials` auto-rejoin before draining queued taps, `12s` create/join timeouts, `useRoomWakeLock` + Zalo/Messenger in-app WebView tip banner (`client/src/lib/wakeLock.ts`).
+  - Fixed `undercover_spy` to deal secret words to all seated `room.players` (including briefly disconnected phones), guarded `KingsCupView` Rank 5 double-tap resolve skip during `arming`/`go`, and removed unnecessary "no countdown" brag copy in `LandingView.tsx` & `LobbyView.tsx`.
+  - Added multi-instance 10-client serverless concurrency & `503` outage tests (`tests/integration/roomSync10Clients.test.ts`) and CAS/Undercover unit tests (`tests/unit/games.test.ts`).
+- 2026-12-14: Completed full v1 implementation via Teamwork, rebranded to **Sip & Spill**, built Upstash Redis REST + Vercel Serverless dual-transport, and rolled out **Midnight Velvet & Ember** (`DESIGN.md` v2.0.0) with SVG card suits (`♠ ♥ ♦ ♣`), pushed up to `6bbb63a`.
 
 ## Next Steps (in priority order)
-- [ ] Commit & push the Midnight Velvet & Ember UI redesign changes to `hungvdn1314/sip-and-spill` (`main`) when ready.
+- [x] Commit & push the "100% Party-Proof" hardening changes to `hungvdn1314/sip-and-spill` (`main`).
 - [ ] Import `hungvdn1314/sip-and-spill` into Vercel and attach Upstash Redis (`UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN` or Vercel KV) following `DEPLOY.md`.
 
 ## Active Decisions & Reasoning
-- Zero countdown timers anywhere in the app.
-- Locked **Midnight Velvet & Ember** (`#0D0C0F` / `#16151B` / `#E04522` + `#F2D2A2` champagne + `Playfair Display` serif + `Plus Jakarta Sans` + `JetBrains Mono`) with 3-layer CSS custom properties (`tokens.css`).
-- Replaced suit text words (`Bích`/`Cơ`/`Rô`/`Chuồn`) on visible playing-card faces with classic SVG suit silhouettes (`PlayingCardSuitIcon` in `PlayingCardVisual.tsx`), keeping Vietnamese suit names strictly in `aria-label` for accessibility.
+- Zero countdown clocks anywhere in the app (silent domain guarantee, without advertising it unnecessarily in UI copy).
+- Serverless HTTP routes share `runAtomicMutation` with `expectedStateVersion` CAS scoped strictly to `serverlessMode` (while single-process Node keeps RAM authoritative and suppresses duplicate async flushes via `suppressAutoPersistDepth`).
+- Multi-tab conflicts pause the older tab cleanly with `TAB_REPLACED` while preserving `localStorage` tokens.
 
 ## Open Questions / Blockers
 - None.
 
 ## Current Working Branch / PR
-- Branch: `main` (`origin`: `https://github.com/hungvdn1314/sip-and-spill`) — Midnight Velvet & Ember UI redesign committed and pushed.
+- Branch: `main` (`origin`: `https://github.com/hungvdn1314/sip-and-spill`) — "100% Party-Proof" hardening committed and pushed.
 - PR: none
-- Last verified on: 2026-12-14 (`npm run build`, `npm test`, `npm run test:e2e`, live browser check)
+- Last verified on: 2026-12-16 (`npm run build` exit 0, `npm test` 26/26 pass, `npm run test:e2e` 3/3 pass)
 
 ---
-*Last updated: 2026-12-14 by session 6b468fb3-ab26-4c01-9ffa-d6afeb182d90*
+*Last updated: 2026-12-16 by session 6b468fb3-ab26-4c01-9ffa-d6afeb182d90*

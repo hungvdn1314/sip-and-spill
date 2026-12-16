@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { WifiOff, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, RotateCcw, WifiOff, X } from 'lucide-react';
 import { CHEERS_COOLDOWN_MS } from '../../shared/constants';
 import type {
   AvatarId,
@@ -33,6 +33,7 @@ import {
   type SavedSession,
   updateBrowserRoomUrl
 } from './lib/session';
+import { isInAppWebView, useRoomWakeLock } from './lib/wakeLock';
 import { wsClient, type WsStatus } from './lib/wsClient';
 
 interface CreateRoomResponse {
@@ -74,6 +75,13 @@ export function App() {
   const [landingError, setLandingError] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
+  const [tabPaused, setTabPaused] = useState(false);
+  const [storageWarning, setStorageWarning] = useState<string | null>(() =>
+    wsClient.getStorageWarning()
+  );
+  const [dismissedStorageWarning, setDismissedStorageWarning] = useState(false);
+  const [dismissedWebViewTip, setDismissedWebViewTip] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   const [feedOpen, setFeedOpen] = useState(false);
   const [playersOpen, setPlayersOpen] = useState(false);
@@ -93,6 +101,10 @@ export function App() {
   const cheersHideTimerRef = useRef<number | null>(null);
   const cheersCooldownTimerRef = useRef<number | null>(null);
   const bannerTimerRef = useRef<number | null>(null);
+  const joinTimeoutRef = useRef<number | null>(null);
+
+  const showWebViewTip = isInAppWebView() && !dismissedWebViewTip;
+  useRoomWakeLock(Boolean(room && myPlayerId) && !tabPaused);
 
   const showBannerError = useCallback((message: string) => {
     setBannerError(message);
@@ -127,9 +139,14 @@ export function App() {
     if (clearRoomCode) {
       clearSession(clearRoomCode);
     }
+    if (joinTimeoutRef.current !== null) {
+      window.clearTimeout(joinTimeoutRef.current);
+      joinTimeoutRef.current = null;
+    }
     activeSessionRef.current = null;
     pendingJoinCodeRef.current = null;
     wsClient.disconnect();
+    setTabPaused(false);
     setRoom(null);
     setMyPlayerId(null);
     setFeedOpen(false);
@@ -144,10 +161,16 @@ export function App() {
 
   const startRejoin = useCallback((session: SavedSession) => {
     wsClient.disconnect();
+    setTabPaused(false);
     activeSessionRef.current = session;
     pendingJoinCodeRef.current = null;
     setMyPlayerId(session.playerId);
     wsClient.clearPendingQueue();
+    wsClient.setRejoinCredentials({
+      roomCode: session.roomCode,
+      playerId: session.playerId,
+      sessionToken: session.sessionToken
+    });
     wsClient.send({
       type: 'room:rejoin',
       roomCode: session.roomCode,
@@ -159,23 +182,15 @@ export function App() {
 
   useEffect(() => {
     const unsubStatus = wsClient.onStatusChange(setWsStatus);
-
-    const unsubOpen = wsClient.onOpen(() => {
-      const currentSession = activeSessionRef.current;
-      if (currentSession) {
-        wsClient.clearPendingQueue();
-        wsClient.send({
-          type: 'room:rejoin',
-          roomCode: currentSession.roomCode,
-          playerId: currentSession.playerId,
-          sessionToken: currentSession.sessionToken
-        });
-      }
-    });
+    const unsubWarning = wsClient.onStorageWarning(setStorageWarning);
 
     const unsubMessage = wsClient.onMessage((msg) => {
       switch (msg.type) {
         case 'room:welcome': {
+          if (joinTimeoutRef.current !== null) {
+            window.clearTimeout(joinTimeoutRef.current);
+            joinTimeoutRef.current = null;
+          }
           const meInRoom = msg.room.players.find((p) => p.id === msg.playerId);
           const nextSession: SavedSession = {
             roomCode: msg.room.code,
@@ -188,6 +203,7 @@ export function App() {
           activeSessionRef.current = nextSession;
           pendingJoinCodeRef.current = null;
 
+          setTabPaused(false);
           setSavedSession(nextSession);
           setMyPlayerId(msg.playerId);
           setRoom(msg.room);
@@ -234,11 +250,27 @@ export function App() {
         }
 
         case 'error': {
+          if (joinTimeoutRef.current !== null) {
+            window.clearTimeout(joinTimeoutRef.current);
+            joinTimeoutRef.current = null;
+          }
           if (pendingJoinCodeRef.current) {
             pendingJoinCodeRef.current = null;
             setJoining(false);
             setJoinError(msg.message);
             wsClient.disconnect();
+            return;
+          }
+
+          if (msg.code === 'TAB_REPLACED') {
+            setTabPaused(true);
+            return;
+          }
+
+          if (msg.code === 'STORAGE_UNAVAILABLE') {
+            showBannerError(
+              msg.message || 'Kết nối lưu trữ tạm thời gián đoạn, hệ thống đang thử lại.'
+            );
             return;
           }
 
@@ -278,7 +310,7 @@ export function App() {
 
     return () => {
       unsubStatus();
-      unsubOpen();
+      unsubWarning();
       unsubMessage();
       wsClient.disconnect();
       if (cheersHideTimerRef.current !== null) {
@@ -289,6 +321,9 @@ export function App() {
       }
       if (bannerTimerRef.current !== null) {
         window.clearTimeout(bannerTimerRef.current);
+      }
+      if (joinTimeoutRef.current !== null) {
+        window.clearTimeout(joinTimeoutRef.current);
       }
     };
   }, [resetToLanding, showBannerError, startRejoin]);
@@ -329,15 +364,24 @@ export function App() {
 
     setCreating(true);
     setLandingError(null);
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 12_000);
     try {
       const res = await fetch('/api/rooms', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nickname: check.value, avatarId })
+        body: JSON.stringify({ nickname: check.value, avatarId }),
+        signal: controller.signal
       });
-      const data = (await res.json()) as CreateRoomResponse;
+      const data = (await res.json().catch(() => ({}))) as CreateRoomResponse & {
+        message?: string;
+      };
       if (!res.ok) {
-        setLandingError(data.error ?? 'Không thể mở bàn lúc này. Thử lại nhé.');
+        setLandingError(
+          data.error ??
+            data.message ??
+            'Không thể mở bàn lúc này. Thử lại nhé.'
+        );
         setCreating(false);
         return;
       }
@@ -357,9 +401,15 @@ export function App() {
       updateBrowserRoomUrl(data.roomCode);
       setCreating(false);
       startRejoin(session);
-    } catch {
-      setLandingError('Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.');
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        setLandingError('Kết nối quá lâu (12 giây). Vui lòng thử lại.');
+      } else {
+        setLandingError('Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.');
+      }
       setCreating(false);
+    } finally {
+      window.clearTimeout(timeout);
     }
   };
 
@@ -372,8 +422,10 @@ export function App() {
     const code = normalizeRoomCode(rawCode);
     setJoining(true);
     setJoinError(null);
+    setTabPaused(false);
     activeSessionRef.current = null;
     pendingJoinCodeRef.current = code;
+    wsClient.setRejoinCredentials(null);
     wsClient.clearPendingQueue();
     wsClient.send({
       type: 'room:join',
@@ -382,6 +434,19 @@ export function App() {
       avatarId
     });
     wsClient.connect();
+
+    if (joinTimeoutRef.current !== null) {
+      window.clearTimeout(joinTimeoutRef.current);
+    }
+    joinTimeoutRef.current = window.setTimeout(() => {
+      joinTimeoutRef.current = null;
+      if (pendingJoinCodeRef.current === code) {
+        pendingJoinCodeRef.current = null;
+        setJoining(false);
+        wsClient.disconnect();
+        setJoinError('Hết thời gian kết nối (12 giây). Kiểm tra mạng rồi thử lại.');
+      }
+    }, 12_000);
   };
 
   const handleLeaveRoom = () => {
@@ -472,7 +537,93 @@ export function App() {
       <CheersOverlay cheers={activeCheers} />
 
       <main className={`main-stage ${room && me ? 'main-stage--in-room' : ''}`}>
-        {room && wsStatus === 'reconnecting' && (
+        {tabPaused && (activeSessionRef.current || savedSession) && (
+          <div
+            className="toast-banner toast-banner--info"
+            role="alert"
+            data-testid="tab-replaced-banner"
+            style={{ flexWrap: 'wrap', gap: 10 }}
+          >
+            <span className="row-wrap" style={{ gap: 8, flex: '1 1 220px' }}>
+              <AlertTriangle size={16} aria-hidden="true" />
+              <span>Bàn chơi đang mở ở một tab hoặc cửa sổ khác.</span>
+            </span>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ minHeight: 44, paddingInline: 14, fontSize: 13 }}
+              onClick={() => {
+                const target = activeSessionRef.current ?? savedSession;
+                if (target) {
+                  startRejoin(target);
+                }
+              }}
+            >
+              <RotateCcw size={15} aria-hidden="true" />
+              <span>Chơi Tiếp Ở Tab Này</span>
+            </button>
+          </div>
+        )}
+
+        {storageWarning && !dismissedStorageWarning && (
+          <div className="toast-banner toast-banner--info" role="status" style={{ gap: 10 }}>
+            <span className="row-wrap" style={{ gap: 8, flex: '1 1 200px', fontSize: 13 }}>
+              <AlertTriangle size={16} aria-hidden="true" />
+              <span>{storageWarning}</span>
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              style={{ minHeight: 44, minWidth: 44 }}
+              onClick={() => setDismissedStorageWarning(true)}
+              aria-label="Đóng cảnh báo lưu trữ"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {showWebViewTip && !tabPaused && (
+          <div
+            className="toast-banner toast-banner--info"
+            role="status"
+            style={{ flexWrap: 'wrap', gap: 8 }}
+          >
+            <span style={{ fontSize: 13, flex: '1 1 200px' }}>
+              Nên mở link bằng Safari / Chrome để giữ kết nối mượt khi khóa màn hình.
+            </span>
+            <div className="row-wrap" style={{ gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ minHeight: 44, paddingInline: 12, fontSize: 13 }}
+                onClick={() => {
+                  const href = typeof window !== 'undefined' ? window.location.href : '';
+                  if (href && navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(href).then(() => {
+                      setCopiedLink(true);
+                      window.setTimeout(() => setCopiedLink(false), 2000);
+                    });
+                  }
+                }}
+              >
+                {copiedLink ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+                <span>{copiedLink ? 'Đã chép' : 'Sao chép link'}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                style={{ minHeight: 44, minWidth: 44 }}
+                onClick={() => setDismissedWebViewTip(true)}
+                aria-label="Đóng gợi ý trình duyệt"
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {room && wsStatus === 'reconnecting' && !tabPaused && (
           <div className="toast-banner toast-banner--info" role="status">
             <span className="row-wrap" style={{ gap: 8 }}>
               <WifiOff size={16} aria-hidden="true" />

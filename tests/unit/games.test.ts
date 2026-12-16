@@ -41,6 +41,7 @@ import {
   initKingsCupState,
   syncReflexStageByClock
 } from '../../server/games/kingsCup';
+import { InMemoryCasAdapter } from '../../server/persistence';
 import { RoomStore } from '../../server/roomStore';
 
 function hasNoCountdownTimerFields(value: unknown): boolean {
@@ -1699,5 +1700,88 @@ describe('Persistence & clock-based reflex synchronization', () => {
     expect(kcState.reflexRound?.beat).toBeNull();
     expect(kcState.reflexRound?.active).toBe(true);
     expect(privateState.reflexStartMs).toBeNull();
+  });
+
+  it('deals undercover_spy secret words to all seated players even if one phone is temporarily disconnected', () => {
+    const store = new RoomStore({ disablePersistence: true });
+    const host = store.createRoom('An', 'crown');
+    expect(host.ok).toBe(true);
+    if (!host.ok) return;
+
+    const p2 = store.joinRoom(host.roomCode, 'Binh', 'beer');
+    const p3 = store.joinRoom(host.roomCode, 'Chi', 'flame');
+    const p4 = store.joinRoom(host.roomCode, 'Dung', 'sparkles');
+    expect(p2.ok && p3.ok && p4.ok).toBe(true);
+    if (!p2.ok || !p3.ok || !p4.ok) return;
+
+    store.rejoinRoom(host.roomCode, host.playerId, host.sessionToken);
+    store.rejoinRoom(host.roomCode, p2.playerId, p2.sessionToken);
+    store.rejoinRoom(host.roomCode, p3.playerId, p3.sessionToken);
+    // p4 (Dung) is seated in room.players, currently connected: false (switched app)
+
+    const started = store.hostStartGame(host.roomCode, host.playerId, 'undercover_spy', {
+      spyCount: 1
+    });
+    expect(started.ok).toBe(true);
+
+    const p4Snap = store.getSnapshotForPlayer(host.roomCode, p4.playerId)!;
+    expect(p4Snap.gameState?.gameId).toBe('undercover_spy');
+    if (p4Snap.gameState?.gameId === 'undercover_spy') {
+      expect(p4Snap.gameState.mySecret?.word).toBeTruthy();
+      expect(p4Snap.gameState.alivePlayerIds).toHaveLength(4);
+      expect(p4Snap.gameState.alivePlayerIds).toContain(p4.playerId);
+    }
+  });
+
+  it('enforces CAS expectedStateVersion and onlyIfAbsent on InMemoryCasAdapter', async () => {
+    const adapter = new InMemoryCasAdapter();
+    expect(adapter.name).toBe('upstash-redis');
+
+    const record = {
+      code: 'CAS01',
+      createdAt: 1000,
+      phase: 'lobby' as const,
+      players: [],
+      activeGameId: null,
+      gameState: null,
+      feed: [],
+      stateVersion: 1,
+      tokensByPlayerId: {},
+      cheersCooldownByPlayerId: {},
+      lastSeenByPlayerId: {},
+      lastCheers: null,
+      emptySince: null,
+      privateState: {
+        kingsCupDeck: [],
+        todUsedIds: [],
+        mlDeckQueue: [],
+        mlVotes: {},
+        nhieDeckQueue: [],
+        deepTalkUsedIds: [],
+        spySecret: null,
+        reflexStartMs: null,
+        reflexBeatMs: 700
+      }
+    };
+
+    expect(await adapter.saveRoom(record, { onlyIfAbsent: true })).toEqual({ saved: true });
+    expect(await adapter.saveRoom(record, { onlyIfAbsent: true })).toMatchObject({
+      saved: false,
+      conflict: true
+    });
+
+    const v2 = { ...record, stateVersion: 2 };
+    expect(await adapter.saveRoom(v2, { expectedStateVersion: 1 })).toEqual({ saved: true });
+    expect(
+      await adapter.saveRoom({ ...record, stateVersion: 3 }, { expectedStateVersion: 1 })
+    ).toMatchObject({
+      saved: false,
+      conflict: true,
+      currentVersion: 2
+    });
+
+    await adapter.touchPresence('CAS01', 'p1', 12_345);
+    await adapter.touchPresence('CAS01', 'p1', 9_999);
+    expect(await adapter.loadPresence('CAS01')).toEqual({ p1: 12_345 });
   });
 });

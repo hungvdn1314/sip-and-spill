@@ -99,12 +99,18 @@ export function KingsCupView({
     ? room.players.find((p) => p.id === reflex.loserId) ?? null
     : null;
 
+  const isReflexBlockingResolve = Boolean(
+    reflex &&
+      (reflex.stage === 'arming' ||
+        (reflex.stage === 'go' && reflex.active && !hasTappedReflex))
+  );
   const canDrawCard = !currentCard || !state.awaitingResolution;
   const canResolveTurn =
     Boolean(currentCard) &&
     state.awaitingResolution &&
     !state.requiresTargetPick &&
-    !state.requiresRuleInput;
+    !state.requiresRuleInput &&
+    !isReflexBlockingResolve;
 
   const isForbiddenWordCard = currentCard?.rank === 'J';
   const isCourtCard =

@@ -106,5 +106,11 @@ Modular Game Engines (server/games/: kingsCup, truthOrDare, mostLikely, neverHav
 **Alternatives considered:** Hosting backend separately on Render while keeping frontend on Vercel.
 **Implications:** Single-click deploy to Vercel + Upstash Redis works out of the box while local/Docker/Render retain native WebSockets (`/ws`).
 
+### 2026-12-16 — Multi-Instance Serverless CAS, Presence Hash & Mobile Sleep/Multi-Tab Hardening
+**What:** Added optimistic CAS (`EVAL` Lua `expectedStateVersion` & `SET ... NX`) and conflict-free `HSET`/`EXPIRE`/`HGETALL` presence heartbeats in `UpstashRedisAdapter` (`server/persistence.ts`), `runAtomicMutation` retry loop + `suppressAutoPersistDepth` guard in `RoomStore` (`server/roomStore.ts`), `PersistenceUnavailableError` -> HTTP `503 STORAGE_UNAVAILABLE` (`server/app.ts`, `shared/protocol.ts`), `TAB_REPLACED` cross-tab sync (`BroadcastChannel` + `storage` fallback + WS `4002`) without wiping `localStorage`, mobile wakeup (`visibilitychange`, `pageshow`, `focus`, `online`, `2.5s` wakeup pong, `45s` stale WS reconnect), `useRoomWakeLock` + WebView tip (`client/src/lib/wakeLock.ts`), full-seat `undercover_spy` dealing (`server/games/undercoverSpy.ts`), and Rank 5 double-tap skip guard (`KingsCupView.tsx`).
+**Why:** Prevents lost updates when 10 friends tap concurrently across multiple Vercel serverless instances, eliminates false `404` session wipes during transient Redis/network glitches or duplicate tabs, and makes mobile minimize/tab-switch recovery seamless.
+**Alternatives considered:** Unconditional Redis `SET` overwrites or forcing single-tab logout.
+**Implications:** Multi-instance concurrent writes safely serialize via CAS retry, while routine HTTP state polls update presence via Redis hashes with zero `stateVersion` contention.
+
 ---
-*Last updated: 2026-12-14*
+*Last updated: 2026-12-16*

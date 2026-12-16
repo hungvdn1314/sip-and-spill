@@ -49,11 +49,33 @@ export interface PersistedRoomRecord {
   privateState: PersistedPrivateState;
 }
 
+export class PersistenceUnavailableError extends Error {
+  constructor(message = 'Hệ thống lưu trữ tạm thời không phản hồi.') {
+    super(message);
+    this.name = 'PersistenceUnavailableError';
+  }
+}
+
+export interface SaveRoomOptions {
+  expectedStateVersion?: number;
+  onlyIfAbsent?: boolean;
+}
+
+export interface SaveRoomResult {
+  saved: boolean;
+  conflict?: boolean;
+  currentVersion?: number;
+}
+
+export type PresenceMap = Record<string, number>;
+
 export interface RoomPersistenceAdapter {
   readonly name: 'upstash-redis' | 'file' | 'memory';
   loadRoom(code: string): Promise<PersistedRoomRecord | null>;
-  saveRoom(record: PersistedRoomRecord): Promise<void>;
+  saveRoom(record: PersistedRoomRecord, options?: SaveRoomOptions): Promise<SaveRoomResult>;
   deleteRoom(code: string): Promise<void>;
+  touchPresence?(code: string, playerId: string, seenAt: number): Promise<void>;
+  loadPresence?(code: string): Promise<PresenceMap>;
   loadAllRooms?(): Promise<PersistedRoomRecord[]>;
 }
 
@@ -64,14 +86,34 @@ export class MemoryOnlyAdapter implements RoomPersistenceAdapter {
     return null;
   }
 
-  async saveRoom(): Promise<void> {
-    // No-op
+  async saveRoom(): Promise<SaveRoomResult> {
+    return { saved: true };
   }
 
   async deleteRoom(): Promise<void> {
     // No-op
   }
 }
+
+const PRESENCE_KEY_PREFIX = 'tiec-tung:presence:';
+
+const CAS_SAVE_LUA = `
+local current = redis.call('GET', KEYS[1])
+if not current then
+  redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+  return {1, tonumber(ARGV[4]) or 0}
+end
+local ok, decoded = pcall(cjson.decode, current)
+local curVer = 0
+if ok and type(decoded) == 'table' and type(decoded.stateVersion) == 'number' then
+  curVer = decoded.stateVersion
+end
+if tostring(curVer) ~= tostring(ARGV[1]) then
+  return {0, curVer}
+end
+redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+return {1, tonumber(ARGV[4]) or 0}
+`;
 
 export class UpstashRedisAdapter implements RoomPersistenceAdapter {
   readonly name = 'upstash-redis' as const;
@@ -85,27 +127,41 @@ export class UpstashRedisAdapter implements RoomPersistenceAdapter {
 
   private async runCommand<T = unknown>(command: unknown[]): Promise<T | null> {
     try {
-      const res = await fetch(this.url, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${this.token}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(command)
-      });
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4500);
+      let res: Response;
+      try {
+        res = await fetch(this.url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${this.token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(command),
+          signal: controller.signal
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+
       if (!res.ok) {
-        console.error(`[UpstashRedis] HTTP ${res.status} for ${String(command[0])}`);
-        return null;
+        const msg = `[UpstashRedis] HTTP ${res.status} for ${String(command[0])}`;
+        console.error(msg);
+        throw new PersistenceUnavailableError(msg);
       }
       const data = (await res.json()) as { result?: T; error?: string };
       if (data.error) {
-        console.error('[UpstashRedis] Command error:', data.error);
-        return null;
+        const msg = `[UpstashRedis] Command error: ${data.error}`;
+        console.error(msg);
+        throw new PersistenceUnavailableError(msg);
       }
       return data.result ?? null;
     } catch (err) {
+      if (err instanceof PersistenceUnavailableError) {
+        throw err;
+      }
       console.error('[UpstashRedis] Request failed:', err);
-      return null;
+      throw new PersistenceUnavailableError('Không thể kết nối tới Upstash Redis.');
     }
   }
 
@@ -121,26 +177,98 @@ export class UpstashRedisAdapter implements RoomPersistenceAdapter {
     }
   }
 
-  async saveRoom(record: PersistedRoomRecord): Promise<void> {
+  async saveRoom(record: PersistedRoomRecord, options?: SaveRoomOptions): Promise<SaveRoomResult> {
+    const key = `${KEY_PREFIX}${record.code}`;
+    const payload = JSON.stringify(record);
+
+    if (options?.onlyIfAbsent) {
+      const res = await this.runCommand<string | null>([
+        'SET',
+        key,
+        payload,
+        'EX',
+        String(ROOM_TTL_SECONDS),
+        'NX'
+      ]);
+      return res === 'OK' ? { saved: true } : { saved: false, conflict: true };
+    }
+
+    if (options?.expectedStateVersion !== undefined) {
+      const res = await this.runCommand<[number, number] | null>([
+        'EVAL',
+        CAS_SAVE_LUA,
+        '1',
+        key,
+        String(options.expectedStateVersion),
+        payload,
+        String(ROOM_TTL_SECONDS),
+        String(record.stateVersion)
+      ]);
+      const okFlag = Array.isArray(res) ? Number(res[0]) : 0;
+      const curVer = Array.isArray(res) && typeof res[1] === 'number' ? res[1] : undefined;
+      if (okFlag === 1) {
+        return { saved: true };
+      }
+      return { saved: false, conflict: true, currentVersion: curVer };
+    }
+
     await this.runCommand([
       'SET',
-      `${KEY_PREFIX}${record.code}`,
-      JSON.stringify(record),
+      key,
+      payload,
       'EX',
       String(ROOM_TTL_SECONDS)
     ]);
+    return { saved: true };
   }
 
   async deleteRoom(code: string): Promise<void> {
-    await this.runCommand(['DEL', `${KEY_PREFIX}${code}`]);
+    await this.runCommand(['DEL', `${KEY_PREFIX}${code}`, `${PRESENCE_KEY_PREFIX}${code}`]);
+  }
+
+  async touchPresence(code: string, playerId: string, seenAt: number): Promise<void> {
+    const key = `${PRESENCE_KEY_PREFIX}${code}`;
+    await this.runCommand(['HSET', key, playerId, String(seenAt)]);
+    await this.runCommand(['EXPIRE', key, String(ROOM_TTL_SECONDS)]);
+  }
+
+  async loadPresence(code: string): Promise<PresenceMap> {
+    const raw = await this.runCommand<string[] | Record<string, string> | null>([
+      'HGETALL',
+      `${PRESENCE_KEY_PREFIX}${code}`
+    ]);
+    const result: PresenceMap = {};
+    if (!raw) {
+      return result;
+    }
+    if (Array.isArray(raw)) {
+      for (let i = 0; i + 1 < raw.length; i += 2) {
+        const pid = String(raw[i]);
+        const ts = Number(raw[i + 1]);
+        if (pid && Number.isFinite(ts)) {
+          result[pid] = ts;
+        }
+      }
+      return result;
+    }
+    if (typeof raw === 'object') {
+      for (const [pid, val] of Object.entries(raw)) {
+        const ts = Number(val);
+        if (pid && Number.isFinite(ts)) {
+          result[pid] = ts;
+        }
+      }
+    }
+    return result;
   }
 }
 
 export class FileSnapshotAdapter implements RoomPersistenceAdapter {
   readonly name = 'file' as const;
   private readonly filePath: string;
-  private writeChain: Promise<void> = Promise.resolve();
+  private writeChain: Promise<unknown> = Promise.resolve();
   private cache: Record<string, PersistedRoomRecord> | null = null;
+  private presence: Record<string, PresenceMap> = {};
 
   constructor(filePath: string) {
     this.filePath = filePath;
@@ -160,7 +288,7 @@ export class FileSnapshotAdapter implements RoomPersistenceAdapter {
     return this.cache;
   }
 
-  private enqueueWrite(task: () => Promise<void>): Promise<void> {
+  private enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
     const next = this.writeChain.then(task, task);
     this.writeChain = next.catch(() => {});
     return next;
@@ -176,7 +304,7 @@ export class FileSnapshotAdapter implements RoomPersistenceAdapter {
 
   async loadAllRooms(): Promise<PersistedRoomRecord[]> {
     const cache = await this.ensureCacheLoaded();
-    return Object.values(cache);
+    return Object.values(cache).map((item) => structuredClone(item));
   }
 
   async loadRoom(code: string): Promise<PersistedRoomRecord | null> {
@@ -184,23 +312,99 @@ export class FileSnapshotAdapter implements RoomPersistenceAdapter {
     return cache[code] ? structuredClone(cache[code]) : null;
   }
 
-  async saveRoom(record: PersistedRoomRecord): Promise<void> {
-    await this.enqueueWrite(async () => {
+  async saveRoom(record: PersistedRoomRecord, options?: SaveRoomOptions): Promise<SaveRoomResult> {
+    return this.enqueueWrite(async () => {
       const cache = await this.ensureCacheLoaded();
+      const existing = cache[record.code];
+      if (options?.onlyIfAbsent && existing) {
+        return { saved: false, conflict: true, currentVersion: existing.stateVersion };
+      }
+      if (options?.expectedStateVersion !== undefined) {
+        const curVer = existing?.stateVersion;
+        if (existing && curVer !== options.expectedStateVersion) {
+          return { saved: false, conflict: true, currentVersion: curVer };
+        }
+      }
       cache[record.code] = structuredClone(record);
       await this.flushCacheToDisk(cache);
+      return { saved: true };
     });
   }
 
   async deleteRoom(code: string): Promise<void> {
     await this.enqueueWrite(async () => {
       const cache = await this.ensureCacheLoaded();
+      delete this.presence[code];
       if (!(code in cache)) {
         return;
       }
       delete cache[code];
       await this.flushCacheToDisk(cache);
     });
+  }
+
+  async touchPresence(code: string, playerId: string, seenAt: number): Promise<void> {
+    const map = this.presence[code] ?? {};
+    map[playerId] = Math.max(map[playerId] ?? 0, seenAt);
+    this.presence[code] = map;
+  }
+
+  async loadPresence(code: string): Promise<PresenceMap> {
+    return { ...(this.presence[code] ?? {}) };
+  }
+}
+
+export class InMemoryCasAdapter implements RoomPersistenceAdapter {
+  readonly name = 'upstash-redis' as const;
+  private readonly rooms = new Map<string, PersistedRoomRecord>();
+  private readonly presence = new Map<string, PresenceMap>();
+  simulateFailure: { load?: boolean; save?: boolean } = {};
+
+  async loadAllRooms(): Promise<PersistedRoomRecord[]> {
+    if (this.simulateFailure.load) {
+      throw new PersistenceUnavailableError('Simulated storage read outage');
+    }
+    return [...this.rooms.values()].map((item) => structuredClone(item));
+  }
+
+  async loadRoom(code: string): Promise<PersistedRoomRecord | null> {
+    if (this.simulateFailure.load) {
+      throw new PersistenceUnavailableError('Simulated storage read outage');
+    }
+    const existing = this.rooms.get(code);
+    return existing ? structuredClone(existing) : null;
+  }
+
+  async saveRoom(record: PersistedRoomRecord, options?: SaveRoomOptions): Promise<SaveRoomResult> {
+    if (this.simulateFailure.save) {
+      throw new PersistenceUnavailableError('Simulated storage write outage');
+    }
+    const existing = this.rooms.get(record.code);
+    if (options?.onlyIfAbsent && existing) {
+      return { saved: false, conflict: true, currentVersion: existing.stateVersion };
+    }
+    if (options?.expectedStateVersion !== undefined) {
+      if (existing && existing.stateVersion !== options.expectedStateVersion) {
+        return { saved: false, conflict: true, currentVersion: existing.stateVersion };
+      }
+    }
+    this.rooms.set(record.code, structuredClone(record));
+    return { saved: true };
+  }
+
+  async deleteRoom(code: string): Promise<void> {
+    this.rooms.delete(code);
+    this.presence.delete(code);
+  }
+
+  async touchPresence(code: string, playerId: string, seenAt: number): Promise<void> {
+    const map = this.presence.get(code) ?? {};
+    map[playerId] = Math.max(map[playerId] ?? 0, seenAt);
+    this.presence.set(code, map);
+  }
+
+  async loadPresence(code: string): Promise<PresenceMap> {
+    return { ...(this.presence.get(code) ?? {}) };
   }
 }
 
