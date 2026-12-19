@@ -8,6 +8,7 @@ import type {
   Player,
   RoomSnapshot
 } from '../../../../shared/types';
+import { useCardSwipe } from '../../lib/useCardSwipe';
 
 interface NeverHaveIEverViewProps {
   state: NeverHaveIEverState;
@@ -37,6 +38,12 @@ export function NeverHaveIEverView({
     setShowCustomForm(false);
     setCustomText('');
   }, [state.round]);
+
+  const { cardRef, swipeHandlers } = useCardSwipe<HTMLElement>({
+    enabled: canControlTurn,
+    tilt3d: false,
+    onSwipeNext: () => onGameAction({ gameId: 'never_have_i_ever', type: 'next_prompt' })
+  });
 
   const customPreviewText = customText.trim()
     ? formatNeverHaveIEverPrompt(customText)
@@ -72,55 +79,52 @@ export function NeverHaveIEverView({
       style={{ width: '100%', minWidth: 0 }}
       aria-label="Tôi Chưa Từng"
     >
-      {/* Round Header */}
-      <div
-        className="card row-between"
-        style={{
-          flexWrap: 'wrap',
-          gap: 8,
-          borderColor: isMyTurn ? 'var(--accent-border)' : 'var(--border-subtle)'
-        }}
+      {/* De-nested Prompt Card */}
+      <article
+        key={state.currentPrompt.id}
+        ref={cardRef}
+        {...swipeHandlers}
+        className="card stack-sm card-enter--snap swipe-card"
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <Users size={17} style={{ color: 'var(--champagne)', flexShrink: 0 }} aria-hidden="true" />
-          <span className="font-display" style={{ fontWeight: 700, fontSize: 15 }}>
-            {isMyTurn
-              ? 'Bạn dẫn câu này'
-              : `Dẫn câu: ${turnPlayer?.nickname ?? 'Bạn chơi'}`}
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span className="pill font-mono">Vòng {state.round}</span>
-          <span className="pill font-mono">
-            {respondedCount}/{room.players.length} đã chọn
-          </span>
-        </div>
-      </div>
-
-      {/* Prompt Card */}
-      <div className="card stack-sm">
-        <span
-          className={`pill ${state.currentPrompt.isCustom ? 'pill-info' : 'pill-accent'}`}
-          style={{ alignSelf: 'flex-start' }}
-        >
-          {state.currentPrompt.isCustom ? 'Câu Tự Chế' : 'Tôi Chưa Từng...'}
-        </span>
-
-        <div className="card-elevated" style={{ padding: 18 }}>
-          <h2
-            className="font-display"
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <span
             style={{
-              fontSize: 20,
-              fontWeight: 800,
-              lineHeight: 1.4,
-              color: 'var(--text-primary)',
-              overflowWrap: 'anywhere'
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: 13,
+              fontWeight: 700,
+              color: 'var(--text-secondary)'
             }}
           >
-            {state.currentPrompt.text}
-          </h2>
+            <Users size={15} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
+            <span>
+              {isMyTurn ? 'Bạn dẫn câu' : `Dẫn câu: ${turnPlayer?.nickname ?? 'Bạn chơi'}`} · Vòng {state.round}
+            </span>
+          </span>
+          <div className="row-wrap" style={{ gap: 6 }}>
+            <span className={`pill ${state.currentPrompt.isCustom ? 'pill-info' : 'pill-accent'}`}>
+              {state.currentPrompt.isCustom ? 'Câu Tự Chế' : 'Tôi Chưa Từng'}
+            </span>
+            <span className="pill font-mono">
+              {respondedCount}/{room.players.length} đã chọn
+            </span>
+          </div>
         </div>
+
+        <h2
+          className="font-display"
+          style={{
+            fontSize: 22,
+            fontWeight: 800,
+            lineHeight: 1.4,
+            color: 'var(--text-primary)',
+            overflowWrap: 'anywhere',
+            padding: '6px 0'
+          }}
+        >
+          {state.currentPrompt.text}
+        </h2>
 
         <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>
           Chọn thật lòng nhé, bạn có thể đổi lựa chọn trước khi sang câu mới.
@@ -132,7 +136,7 @@ export function NeverHaveIEverView({
               type="button"
               className="btn btn-ghost"
               style={{
-                minHeight: 44,
+                minHeight: 46,
                 minWidth: 44,
                 alignSelf: 'flex-start',
                 padding: '6px 10px',
@@ -188,7 +192,7 @@ export function NeverHaveIEverView({
             )}
           </div>
         )}
-      </div>
+      </article>
 
       {/* Two Tactile Response Buttons */}
       <div className="stack-sm">

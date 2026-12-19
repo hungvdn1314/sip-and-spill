@@ -8,6 +8,8 @@ import {
   Sparkles,
   Star,
   Users,
+  Volume2,
+  VolumeX,
   Wifi,
   WifiOff,
   Zap
@@ -65,6 +67,8 @@ interface TopBarProps {
   playerCount: number;
   wsStatus: WsStatus;
   isHost: boolean;
+  soundEnabled: boolean;
+  onToggleSound: () => void;
   onOpenShare: () => void;
   onOpenPlayers: () => void;
   onOpenHostControls: () => void;
@@ -75,6 +79,8 @@ export function TopBar({
   playerCount,
   wsStatus,
   isHost,
+  soundEnabled,
+  onToggleSound,
   onOpenShare,
   onOpenPlayers,
   onOpenHostControls
@@ -100,6 +106,20 @@ export function TopBar({
       </button>
 
       <div className="topbar-actions">
+        <button
+          type="button"
+          className="topbar-btn"
+          onClick={onToggleSound}
+          aria-label={soundEnabled ? 'Tắt âm thanh & rung' : 'Bật âm thanh & rung'}
+          data-testid="sound-toggle-btn"
+        >
+          {soundEnabled ? (
+            <Volume2 size={17} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
+          ) : (
+            <VolumeX size={17} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+          )}
+        </button>
+
         <button
           type="button"
           className="topbar-btn"

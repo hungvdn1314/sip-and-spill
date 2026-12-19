@@ -1,12 +1,23 @@
-import { ArrowRight, Moon, RefreshCw, SkipForward } from 'lucide-react';
-import { DEEP_TALK_TOPICS } from '../../../../shared/constants';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  Moon,
+  MoveHorizontal,
+  RefreshCw,
+  SkipForward,
+  SlidersHorizontal
+} from 'lucide-react';
+import { DEEP_TALK_DEPTHS, DEEP_TALK_TOPICS } from '../../../../shared/constants';
 import type {
+  DeepTalkDepth,
   DeepTalkState,
   DeepTalkTopic,
   GameAction,
   Player,
   RoomSnapshot
 } from '../../../../shared/types';
+import { sfx } from '../../lib/soundHaptics';
+import { useCardSwipe } from '../../lib/useCardSwipe';
 
 interface DeepTalkViewProps {
   state: DeepTalkState;
@@ -21,6 +32,10 @@ const TOPIC_LABELS: Record<DeepTalkTopic, string> = Object.fromEntries(
   DEEP_TALK_TOPICS.map((item) => [item.id, item.label])
 ) as Record<DeepTalkTopic, string>;
 
+const DEPTH_LABELS: Record<DeepTalkDepth, string> = Object.fromEntries(
+  DEEP_TALK_DEPTHS.map((item) => [item.id, item.label])
+) as Record<DeepTalkDepth, string>;
+
 export function DeepTalkView({
   state,
   room,
@@ -29,9 +44,27 @@ export function DeepTalkView({
   onGameAction,
   onNextTurn
 }: DeepTalkViewProps) {
+  const [filterOpen, setFilterOpen] = useState(false);
   const turnPlayer = room.players.find((p) => p.id === state.turnPlayerId) ?? null;
   const isMyTurn = state.turnPlayerId === me.id;
   const canControlTurn = isMyTurn || isHost;
+  const prevPromptIdRef = useRef(state.currentPrompt.id);
+
+  useEffect(() => {
+    if (state.currentPrompt.id !== prevPromptIdRef.current) {
+      sfx.cardFlip();
+      prevPromptIdRef.current = state.currentPrompt.id;
+    }
+  }, [state.currentPrompt.id]);
+
+  const { cardRef, swipeHandlers } = useCardSwipe<HTMLElement>({
+    enabled: canControlTurn,
+    tilt3d: false,
+    onSwipeNext: () => onGameAction({ gameId: 'deep_talk', type: 'next_card' })
+  });
+
+  const activeTopicLabel = TOPIC_LABELS[state.topic] ?? 'Tất Cả';
+  const activeDepthLabel = DEPTH_LABELS[state.depth ?? 'all'] ?? 'Mọi Tầng';
 
   return (
     <section
@@ -39,104 +72,173 @@ export function DeepTalkView({
       style={{ width: '100%', minWidth: 0 }}
       aria-label="Tâm Sự Đêm Khuya"
     >
-      {/* Header Banner */}
-      <div
-        className="card row-between"
-        style={{
-          flexWrap: 'wrap',
-          gap: 8,
-          borderColor: isMyTurn ? 'var(--accent-border)' : 'var(--border-subtle)'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <Moon size={18} style={{ color: 'var(--champagne)', flexShrink: 0 }} aria-hidden="true" />
-          <span className="font-display" style={{ fontWeight: 800, fontSize: 16 }}>
-            {isMyTurn
-              ? 'Lượt bạn mở lá bài'
-              : `Mở bài: ${turnPlayer?.nickname ?? 'Bạn chơi'}`}
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span className="pill font-mono">Lá #{state.round}</span>
-          <span className="pill pill-champagne font-mono">
-            Còn {state.remainingInTopic}/{state.totalInTopic}
-          </span>
-        </div>
-      </div>
-
-      {/* Topic Selector */}
-      <div className="card stack-sm">
+      {/* Compact 1-line Header & Filter Toggle (puts Keepsake Card above the fold!) */}
+      <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
         <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-secondary)' }}>
-          Chủ đề câu hỏi
+          {isMyTurn ? (
+            <strong style={{ color: 'var(--accent-text)' }}>Lượt bạn mở bài</strong>
+          ) : (
+            <>
+              Mở bài: <strong style={{ color: 'var(--champagne)' }}>{turnPlayer?.nickname ?? 'Bạn chơi'}</strong>
+            </>
+          )}{' '}
+          · <span className="font-mono">Lá #{state.round} ({state.remainingInTopic}/{state.totalInTopic})</span>
         </span>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          {DEEP_TALK_TOPICS.map((item) => {
-            const active = state.topic === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                disabled={!canControlTurn}
-                className={`btn ${active ? 'btn-primary' : 'btn-secondary'}`}
-                style={{
-                  minHeight: 44,
-                  minWidth: 44,
-                  padding: '8px 14px',
-                  fontSize: 13
-                }}
-                onClick={() =>
-                  onGameAction({
-                    gameId: 'deep_talk',
-                    type: 'set_topic',
-                    topic: item.id
-                  })
-                }
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
+
+        <button
+          type="button"
+          className="btn btn-secondary"
+          style={{ minHeight: 44, padding: '6px 12px', fontSize: 12 }}
+          aria-expanded={filterOpen}
+          onClick={() => setFilterOpen((prev) => !prev)}
+          data-testid="deep-talk-filter-toggle-btn"
+        >
+          <SlidersHorizontal size={14} aria-hidden="true" />
+          <span>
+            {activeTopicLabel} · {activeDepthLabel}
+          </span>
+        </button>
       </div>
 
-      {/* Deep Talk Keepsake Question Card */}
-      <article className="deep-talk-keepsake" aria-label="Lá bài Tâm Sự Đêm Khuya">
-        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <span className="pill pill-champagne">
-            {TOPIC_LABELS[state.currentPrompt.topic]}
+      {/* Collapsible Filter Drawer */}
+      {filterOpen && (
+        <div className="card stack-sm" style={{ padding: '14px' }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }}>
+            Chủ đề câu hỏi
           </span>
-          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            Mở lòng chia sẻ theo nhịp bàn
-          </span>
-        </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {DEEP_TALK_TOPICS.map((item) => {
+              const active = state.topic === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={!canControlTurn}
+                  className={`mood-chip ${active ? 'mood-chip--active' : ''}`}
+                  style={{ minHeight: 44, minWidth: 44 }}
+                  onClick={() =>
+                    onGameAction({
+                      gameId: 'deep_talk',
+                      type: 'set_topic',
+                      topic: item.id
+                    })
+                  }
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
 
-        <div className="deep-talk-question-box">
-          <p
-            className="font-display"
-            data-testid="deep-talk-question"
+          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginTop: 4 }}>
+            Độ sâu tâm sự
+          </span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {DEEP_TALK_DEPTHS.map((item) => {
+              const active = (state.depth ?? 'all') === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={!canControlTurn}
+                  className={`mood-chip ${active ? 'mood-chip--active' : ''}`}
+                  style={{ minHeight: 44, minWidth: 44 }}
+                  onClick={() =>
+                    onGameAction({
+                      gameId: 'deep_talk',
+                      type: 'set_depth',
+                      depth: item.id
+                    })
+                  }
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* De-nested Deep Talk Keepsake Card (Style 3 snap-in + horizontal swipe) */}
+      <article
+        key={state.currentPrompt.id}
+        ref={cardRef}
+        {...swipeHandlers}
+        className="deep-talk-keepsake card-enter--snap swipe-card"
+        aria-label="Lá bài Tâm Sự Đêm Khuya"
+        style={{ minHeight: 224, justifyContent: 'space-between' }}
+      >
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <div className="row-wrap" style={{ gap: 6 }}>
+            <span className="pill pill-champagne">
+              {TOPIC_LABELS[state.currentPrompt.topic]}
+            </span>
+            {state.currentPrompt.depth && (
+              <span
+                className={`pill ${state.currentPrompt.depth === 'wildcard' ? 'pill-accent' : ''}`}
+              >
+                {DEPTH_LABELS[state.currentPrompt.depth] ?? state.currentPrompt.depth}
+              </span>
+            )}
+          </div>
+          <span
             style={{
-              fontSize: 22,
-              fontWeight: 700,
-              lineHeight: 1.48,
-              color: 'var(--text-primary)',
-              overflowWrap: 'anywhere'
+              fontSize: 12,
+              color: 'var(--text-muted)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5
             }}
           >
-            {state.currentPrompt.text}
-          </p>
+            <Moon size={14} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
+            <span>Deep Talk</span>
+          </span>
+        </div>
+
+        <p
+          className="font-display"
+          data-testid="deep-talk-question"
+          style={{
+            fontSize: 23,
+            fontWeight: 700,
+            lineHeight: 1.44,
+            color: 'var(--text-primary)',
+            overflowWrap: 'anywhere',
+            padding: '8px 0'
+          }}
+        >
+          &ldquo;{state.currentPrompt.text}&rdquo;
+        </p>
+
+        <div
+          style={{
+            fontSize: 12,
+            color: 'var(--text-muted)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6
+          }}
+        >
+          {canControlTurn ? (
+            <>
+              <MoveHorizontal size={14} aria-hidden="true" />
+              <span>Vuốt ngang hoặc chạm nút dưới để qua lá mới</span>
+            </>
+          ) : (
+            <span>Mở lòng chia sẻ theo nhịp bàn</span>
+          )}
         </div>
       </article>
 
       {/* Card Controls */}
       <div className="stack-sm">
         {canControlTurn ? (
-          <>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
             <button
               type="button"
               data-testid="deep-talk-next-btn"
-              className="btn btn-primary btn-block"
-              style={{ minHeight: 48, minWidth: 44, width: '100%' }}
+              className="btn btn-primary"
+              style={{ minHeight: 48, minWidth: 44 }}
               onClick={() =>
                 onGameAction({ gameId: 'deep_talk', type: 'next_card' })
               }
@@ -148,16 +250,16 @@ export function DeepTalkView({
             <button
               type="button"
               data-testid="deep-talk-change-btn"
-              className="btn btn-secondary btn-block"
-              style={{ minHeight: 48, minWidth: 44, width: '100%' }}
+              className="btn btn-secondary"
+              style={{ minHeight: 48, minWidth: 44 }}
               onClick={() =>
                 onGameAction({ gameId: 'deep_talk', type: 'change_card' })
               }
             >
               <RefreshCw size={17} aria-hidden="true" />
-              <span>Đổi Câu Khác</span>
+              <span>Đổi Câu</span>
             </button>
-          </>
+          </div>
         ) : (
           <div
             className="card-elevated"

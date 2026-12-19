@@ -13,6 +13,15 @@ import type {
 function drawNextMostLikelyPrompt(
   privateState: PrivateGameState
 ): { id: string; text: string; isCustom: boolean } {
+  const customPool = privateState.insideJokePool?.most_likely;
+  if (customPool && customPool.length > 0) {
+    const joke = customPool.shift()!;
+    return {
+      id: joke.id,
+      text: joke.text,
+      isCustom: true
+    };
+  }
   if (privateState.mlDeckQueue.length === 0) {
     privateState.mlDeckQueue = shuffleArray(MOST_LIKELY_DECK);
   }
@@ -184,8 +193,10 @@ export function handleMostLikelyAction(
             1,
             'được bình chọn nhiều nhất ở Ai Là Người...?'
           );
+          ctx.recordStat?.('most_likely_target', winnerId);
         }
       }
+      ctx.recordStat?.('round_played');
 
       return { ok: true, changed: true };
     }

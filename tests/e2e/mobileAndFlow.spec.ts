@@ -328,12 +328,6 @@ test.describe('Mobile Geometry & Real 2-Browser E2E Flow', () => {
         await assertMobileGeometry(page, `PlayersDrawer ${viewport.width}`, { dialogOnly: true });
         await page.getByTestId('close-players-drawer-btn').click();
 
-        // Feed Drawer
-        await page.getByTestId('feed-btn').click();
-        await page.getByTestId('feed-drawer').waitFor({ state: 'visible' });
-        await assertMobileGeometry(page, `FeedDrawer ${viewport.width}`, { dialogOnly: true });
-        await page.getByTestId('close-feed-drawer-btn').click();
-
         // Share / QR Drawer
         await page.getByTestId('lobby-share-btn').click();
         await page.getByTestId('share-drawer').waitFor({ state: 'visible' });
@@ -391,6 +385,12 @@ test.describe('Mobile Geometry & Real 2-Browser E2E Flow', () => {
         await page.getByTestId('host-switch-deep_talk').click();
         await page.getByTestId('deep-talk-next-btn').waitFor({ state: 'visible' });
         await assertMobileGeometry(page, `DeepTalk ${viewport.width}`);
+
+        // Game 7: paranoia (Thì Thầm Tò Mò) + Quick React + Active Picker
+        await page.getByTestId('host-controls-btn').click();
+        await page.getByTestId('host-switch-paranoia').click();
+        await page.getByTestId('paranoia-secret-prompt').waitFor({ state: 'visible' });
+        await assertMobileGeometry(page, `Paranoia ${viewport.width}`);
 
         // GameSummaryView (play kings_cup as solo player through all 52 cards -> summary)
         await page.getByTestId('host-controls-btn').click();

@@ -5,9 +5,9 @@
      LAYER 1: PRIMITIVE TOKENS (Midnight Velvet & Ember)
      ======================================================================== */
   --p-obsidian-950: #0d0c0f;
-  --p-obsidian-900: #16151b;
-  --p-obsidian-800: #201e26;
-  --p-obsidian-700: #2b2833;
+  --p-obsidian-900: #17151d;
+  --p-obsidian-800: #221f2a;
+  --p-obsidian-700: #2d2937;
   --p-obsidian-input: #111015;
 
   --p-linen-50: #f7f3ec;
@@ -40,8 +40,8 @@
   --bg-elevated-hover: var(--p-obsidian-700);
   --bg-input: var(--p-obsidian-input);
 
-  --border-subtle: rgba(247, 243, 236, 0.13);
-  --border-strong: rgba(247, 243, 236, 0.27);
+  --border-subtle: rgba(247, 243, 236, 0.09);
+  --border-strong: rgba(247, 243, 236, 0.24);
   --border-rim: rgba(255, 245, 236, 0.09);
 
   --text-primary: var(--p-linen-50);
@@ -72,7 +72,7 @@
   --suit-crimson: var(--p-suit-crimson);
 
   /* Typography */
-  --font-display: 'Playfair Display', Georgia, serif;
+  --font-display: 'Playfair Display', 'Times New Roman', 'Noto Serif', serif;
   --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
@@ -80,8 +80,8 @@
      LAYER 3: COMPONENT & GEOMETRY TOKENS
      ======================================================================== */
   --shell-max-width: 500px;
-  --topbar-height: 60px;
-  --dock-clearance: 112px;
+  --topbar-height: 56px;
+  --dock-clearance: 88px;
   --touch-min: 44px;
 
   --radius-card: 22px;

@@ -4,7 +4,8 @@ export type GameId =
   | 'most_likely'
   | 'never_have_i_ever'
   | 'undercover_spy'
-  | 'deep_talk';
+  | 'deep_talk'
+  | 'paranoia';
 export type DeepTalkTopic =
   | 'all'
   | 'year_review'
@@ -12,6 +13,9 @@ export type DeepTalkTopic =
   | 'love'
   | 'self'
   | 'future';
+export type DeepTalkDepth = 'all' | 'warmup' | 'deep' | 'wildcard';
+export type ReactionKind = 'busted' | 'spicy' | 'applause' | 'laugh';
+export type InsideJokeTargetGame = 'most_likely' | 'truth_or_dare' | 'never_have_i_ever';
 export type RoomPhase = 'lobby' | 'playing' | 'summary';
 export type AvatarId = 'crown' | 'flame' | 'sparkles' | 'music' | 'beer' | 'dice' | 'star' | 'zap';
 export type MoodId = 'hyped' | 'hungry' | 'chill' | 'all_in';
@@ -19,7 +23,9 @@ export type MoodId = 'hyped' | 'hungry' | 'chill' | 'all_in';
 export interface StartGameOptions {
   intensity?: 'chill' | 'spicy';
   spyCount?: 1 | 2 | 3;
+  includeMrWhite?: boolean;
   topic?: DeepTalkTopic;
+  depth?: DeepTalkDepth;
 }
 
 export type CardSuit = 'S' | 'H' | 'D' | 'C';
@@ -53,6 +59,7 @@ export interface Player {
   joinedAt: number;
   sips: number;
   mood: MoodId | null;
+  nonAlcoholic?: boolean;
 }
 
 export interface FeedItem {
@@ -72,6 +79,42 @@ export interface CheersEvent {
   targetNickname?: string;
   label: string;
   createdAt: number;
+}
+
+export interface ReactionEvent {
+  id: string;
+  kind: ReactionKind;
+  label: string;
+  fromPlayerId: string;
+  fromNickname: string;
+  createdAt: number;
+}
+
+export interface PickerEvent {
+  id: string;
+  triggeredByPlayerId: string;
+  triggeredByNickname: string;
+  chosenPlayerId: string;
+  chosenNickname: string;
+  reason: string;
+  candidateNames: string[];
+  power?: number;
+  createdAt: number;
+}
+
+export interface PartyStats {
+  cheersByPlayerId: Record<string, number>;
+  mostLikelyTargetByPlayerId: Record<string, number>;
+  reflexFastestByPlayerId: Record<string, number>;
+  reflexSlowestByPlayerId: Record<string, number>;
+  spyWinsByPlayerId: Record<string, number>;
+  roundsPlayed: number;
+}
+
+export interface InsideJokeCounts {
+  most_likely: number;
+  truth_or_dare: number;
+  never_have_i_ever: number;
 }
 
 export interface KingsCupState {
@@ -148,15 +191,18 @@ export interface NeverHaveIEverState {
 export interface UndercoverEliminatedPlayer {
   playerId: string;
   nickname: string;
-  role: 'civilian' | 'spy';
+  role: 'civilian' | 'spy' | 'mr_white';
 }
 
 export interface UndercoverSpyState {
   gameId: 'undercover_spy';
   round: number;
   turnPlayerId: string;
-  stage: 'describe' | 'voting' | 'reveal' | 'finished';
+  stage: 'describe' | 'voting' | 'mr_white_guess' | 'reveal' | 'finished';
   spyCount: number;
+  hasMrWhite: boolean;
+  mrWhiteGuessTargetId: string | null;
+  mrWhiteLastGuess: string | null;
   category: string;
   alivePlayerIds: string[];
   eliminatedPlayers: UndercoverEliminatedPlayer[];
@@ -165,21 +211,24 @@ export interface UndercoverSpyState {
   revealedVotes: Record<string, string> | null;
   lastEliminated: UndercoverEliminatedPlayer | null;
   lastRoundTied: boolean;
-  winnerFaction: 'civilians' | 'spies' | null;
+  winnerFaction: 'civilians' | 'spies' | 'mr_white' | null;
   mySecret: {
     word: string;
-    role?: 'civilian' | 'spy';
+    role?: 'civilian' | 'spy' | 'mr_white';
+    isMrWhite?: boolean;
   } | null;
   revealedSummary: {
     civilianWord: string;
     spyWord: string;
     spyPlayerIds: string[];
+    mrWhitePlayerId?: string | null;
   } | null;
 }
 
 export interface DeepTalkPrompt {
   id: string;
   topic: Exclude<DeepTalkTopic, 'all'>;
+  depth: Exclude<DeepTalkDepth, 'all'>;
   text: string;
 }
 
@@ -188,9 +237,22 @@ export interface DeepTalkState {
   round: number;
   turnPlayerId: string;
   topic: DeepTalkTopic;
+  depth: DeepTalkDepth;
   currentPrompt: DeepTalkPrompt;
   remainingInTopic: number;
   totalInTopic: number;
+}
+
+export interface ParanoiaState {
+  gameId: 'paranoia';
+  round: number;
+  turnPlayerId: string;
+  stage: 'picking' | 'dilemma' | 'resolved';
+  targetPlayerId: string | null;
+  targetNickname: string | null;
+  secretPromptForAsker: string | null;
+  revealedPrompt: string | null;
+  outcome: 'kept_secret' | 'revealed' | null;
 }
 
 export type GameState =
@@ -199,7 +261,8 @@ export type GameState =
   | MostLikelyState
   | NeverHaveIEverState
   | UndercoverSpyState
-  | DeepTalkState;
+  | DeepTalkState
+  | ParanoiaState;
 
 export type GameAction =
   | { gameId: 'kings_cup'; type: 'draw_card' }
@@ -225,11 +288,18 @@ export type GameAction =
   | { gameId: 'undercover_spy'; type: 'open_voting' }
   | { gameId: 'undercover_spy'; type: 'cast_vote'; targetPlayerId: string }
   | { gameId: 'undercover_spy'; type: 'reveal_votes' }
+  | { gameId: 'undercover_spy'; type: 'mr_white_guess'; guess: string }
   | { gameId: 'undercover_spy'; type: 'next_round' }
   | { gameId: 'undercover_spy'; type: 'new_match' }
   | { gameId: 'deep_talk'; type: 'set_topic'; topic: DeepTalkTopic }
+  | { gameId: 'deep_talk'; type: 'set_depth'; depth: DeepTalkDepth }
   | { gameId: 'deep_talk'; type: 'change_card' }
-  | { gameId: 'deep_talk'; type: 'next_card' };
+  | { gameId: 'deep_talk'; type: 'next_card' }
+  | { gameId: 'paranoia'; type: 'reroll_prompt' }
+  | { gameId: 'paranoia'; type: 'set_custom_prompt'; text: string }
+  | { gameId: 'paranoia'; type: 'pick_target'; targetPlayerId: string }
+  | { gameId: 'paranoia'; type: 'resolve_dilemma'; choice: 'accept_mystery' | 'drink_to_reveal' }
+  | { gameId: 'paranoia'; type: 'next_turn' };
 
 export interface RoomSnapshot {
   code: string;
@@ -240,6 +310,8 @@ export interface RoomSnapshot {
   gameState: GameState | null;
   feed: FeedItem[]; // max 80 latest
   stateVersion: number;
+  insideJokeCounts: InsideJokeCounts;
+  partyStats: PartyStats;
 }
 
 export interface GameStageProps {
@@ -251,4 +323,6 @@ export interface GameStageProps {
   onReplayGame: () => void;
   onEndToLobby: () => void;
   onSwitchGame: (gameId: GameId) => void;
+  onQuickReact?: (kind: ReactionKind) => void;
+  onAddSip?: (delta: 1 | 2) => void;
 }

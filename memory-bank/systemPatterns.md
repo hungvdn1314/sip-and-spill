@@ -112,5 +112,17 @@ Modular Game Engines (server/games/: kingsCup, truthOrDare, mostLikely, neverHav
 **Alternatives considered:** Unconditional Redis `SET` overwrites or forcing single-tab logout.
 **Implications:** Multi-instance concurrent writes safely serialize via CAS retry, while routine HTTP state polls update presence via Redis hashes with zero `stateVersion` contention.
 
+### 2026-12-19 — 7th Game (Paranoia), Mr. White, Lobby Inside-Joke Pool, Web Audio SFX & Party Wrapped Canvas
+**What:** Added Game 7 `paranoia` (*Thì Thầm Tò Mò*, per-socket secret prompt isolation in `server/games/paranoia.ts` + `ParanoiaView.tsx`), optional Mr. White role & comeback guess (`undercoverSpy.ts`), 3-tier `deep_talk` depths (`warmup`/`deep`/`wildcard`, 120 prompts), anonymous Lobby `insideJokePool` (`party:submit_joke` persisted in `PersistedPrivateState`), live reactions (`party:react` + `ReactionOverlay`), random picker (`party:spin_picker` + `QuickPickerOverlay`), `nonAlcoholic` player toggle, Web Audio SFX + `navigator.vibrate` (`soundHaptics.ts`), 3D card flip & touch locks (`global.css`), and 9:16 PNG Party Wrapped export (`recapCanvas.ts`, `GameSummaryView.tsx`).
+**Why:** Elevates physical tabletop feel, group psychological tension, and post-party shareability beyond competing party apps without requiring app downloads, accounts, or countdown timers.
+**Alternatives considered:** Bundling heavy MP3 files or external image-rendering libraries.
+**Implications:** Pure Web Audio synth and Canvas 2D export keep bundle size lightweight (`~125 KB` gzipped JS) and work across both native WS and Vercel Serverless HTTP modes.
+
 ---
-*Last updated: 2026-12-16*
+*Last updated: 2026-12-19*
+
+### 2026-12-19 — Velvet Cocktail Salon v3.0.0 UI/UX & Motion Overhaul (`DESIGN.md` v3.0.0)
+**What:** Executed a 3-round live-previewed redesign locking Option A (`Velvet Cocktail Salon`), borderless ghost TopBar, Corner Champagne Orb (`PartyDock` `Zô!`), `AvatarTableStrip` + `TurnPassTooltip` (zero sip tracking & zero dealer chips), Accordion 7-game `LobbyView`, Adaptive Ambient Lighting (`body[data-vibe]`), `useCardSwipe` ref-driven physics, Symmetric Velvet Curtain Peek (`UndercoverSpyView` & `ParanoiaView`), Style A Champagne Sparkle cheers (`CheersOverlay`), Style B Winner Spotlight vote bars (`MostLikelyView` & `UndercoverSpyView`), F1 Start Lights (`KingsCupView` Rank 5), and 4-tier force-charged Table Grid Spotlight Chase (`QuickPickerOverlay` + `PickerEvent.power`).
+**Why:** Eliminated SaaS box-nesting, 7-game Lobby scroll bloat, buried Deep Talk filters, bottom dock crowding, and sip-tracking noise identified in competitive visual audit and confirmed across user-selected preview rounds.
+**Alternatives considered:** Horizontal Case Strip / Chronograph Dial pickers, TopBar / Flush Bar cheers placements, and 5-button PartyDock.
+**Implications:** All UI screens adhere to `DESIGN.md` v3.0.0 while keeping server/shared backward compatibility (`PickerEvent.power` optional).

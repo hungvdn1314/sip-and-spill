@@ -1,5 +1,10 @@
 import type { ClientMessage, ErrorCode, ServerMessage } from '../../../shared/protocol';
-import type { CheersEvent, RoomSnapshot } from '../../../shared/types';
+import type {
+  CheersEvent,
+  PickerEvent,
+  ReactionEvent,
+  RoomSnapshot
+} from '../../../shared/types';
 
 export type WsStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
 
@@ -45,6 +50,8 @@ export class PartyWsClient {
   private rejoinCredentials: RejoinCredentials | null = null;
   private lastStateVersion: number | null = null;
   private lastCheersId: string | null = null;
+  private lastReactionId: string | null = null;
+  private lastPickerId: string | null = null;
   private currentRoomSnapshot: RoomSnapshot | null = null;
   private pollTimer: number | null = null;
   private pollInFlight = false;
@@ -135,6 +142,10 @@ export class PartyWsClient {
       this.currentRoomSnapshot = msg.room;
     } else if (msg.type === 'party:cheers_burst') {
       this.lastCheersId = msg.cheers.id;
+    } else if (msg.type === 'party:reaction_burst') {
+      this.lastReactionId = msg.reaction.id;
+    } else if (msg.type === 'party:picker_result') {
+      this.lastPickerId = msg.picker.id;
     }
 
     for (const listener of this.messageListeners) {
@@ -522,6 +533,12 @@ export class PartyWsClient {
       if (this.lastCheersId) {
         params.set('lastCheersId', this.lastCheersId);
       }
+      if (this.lastReactionId) {
+        params.set('lastReactionId', this.lastReactionId);
+      }
+      if (this.lastPickerId) {
+        params.set('lastPickerId', this.lastPickerId);
+      }
       const controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), HTTP_TIMEOUT_MS);
       let res: Response;
@@ -570,6 +587,8 @@ export class PartyWsClient {
           unchanged?: boolean;
           room?: RoomSnapshot;
           latestCheers?: CheersEvent | null;
+          latestReaction?: ReactionEvent | null;
+          latestPicker?: PickerEvent | null;
         };
         if (
           data.latestCheers &&
@@ -579,6 +598,26 @@ export class PartyWsClient {
           this.emitMessage({
             type: 'party:cheers_burst',
             cheers: data.latestCheers
+          });
+        }
+        if (
+          data.latestReaction &&
+          data.latestReaction.id !== this.lastReactionId &&
+          Date.now() - data.latestReaction.createdAt < 10_000
+        ) {
+          this.emitMessage({
+            type: 'party:reaction_burst',
+            reaction: data.latestReaction
+          });
+        }
+        if (
+          data.latestPicker &&
+          data.latestPicker.id !== this.lastPickerId &&
+          Date.now() - data.latestPicker.createdAt < 12_000
+        ) {
+          this.emitMessage({
+            type: 'party:picker_result',
+            picker: data.latestPicker
           });
         }
         if (!data.unchanged && data.room) {
@@ -722,6 +761,8 @@ export class PartyWsClient {
       ok?: boolean;
       room?: RoomSnapshot;
       cheers?: CheersEvent;
+      reaction?: ReactionEvent;
+      picker?: PickerEvent;
       code?: ErrorCode;
       message?: string;
     };
@@ -743,6 +784,12 @@ export class PartyWsClient {
 
     if (data.cheers) {
       this.emitMessage({ type: 'party:cheers_burst', cheers: data.cheers });
+    }
+    if (data.reaction) {
+      this.emitMessage({ type: 'party:reaction_burst', reaction: data.reaction });
+    }
+    if (data.picker) {
+      this.emitMessage({ type: 'party:picker_result', picker: data.picker });
     }
     if (data.room) {
       this.emitMessage({ type: 'room:state', room: data.room });
@@ -778,6 +825,8 @@ export class PartyWsClient {
     this.rejoinCredentials = null;
     this.lastStateVersion = null;
     this.lastCheersId = null;
+    this.lastReactionId = null;
+    this.lastPickerId = null;
     this.currentRoomSnapshot = null;
     this.clearReconnectTimer();
     this.clearPollTimer();

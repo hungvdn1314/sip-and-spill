@@ -1785,3 +1785,245 @@ describe('Persistence & clock-based reflex synchronization', () => {
     expect(await adapter.loadPresence('CAS01')).toEqual({ p1: 12_345 });
   });
 });
+
+describe('Competitive Audit Upgrades: Paranoia, Mr. White, Deep Talk 3-Tier, Inside Jokes, Reactions, Non-Alc & Wrapped', () => {
+  it('runs Game 7: Thì Thầm Tò Mò (paranoia) with strict secret prompt isolation, mystery vs drink reveal, and turn handoff', () => {
+    const { store, roomCode, players } = setupRoomWithPlayers(['An', 'Binh', 'Chi']);
+    const [p1, p2, p3] = players;
+
+    const start = store.hostStartGame(roomCode, p1.playerId, 'paranoia');
+    expect(start.ok).toBe(true);
+    if (!start.ok) return;
+
+    const p1Snap = store.getSnapshotForPlayer(roomCode, p1.playerId)!;
+    const p2Snap = store.getSnapshotForPlayer(roomCode, p2.playerId)!;
+    const p3Snap = store.getSnapshotForPlayer(roomCode, p3.playerId)!;
+    expect(p1Snap.gameState?.gameId).toBe('paranoia');
+    if (p1Snap.gameState?.gameId !== 'paranoia') return;
+    expect(p1Snap.gameState.secretPromptForAsker).toBeTruthy();
+    const firstPrompt = p1Snap.gameState.secretPromptForAsker!;
+
+    // Non-askers MUST NOT see secretPromptForAsker
+    if (p2Snap.gameState?.gameId === 'paranoia') {
+      expect(p2Snap.gameState.secretPromptForAsker).toBeNull();
+    }
+    if (p3Snap.gameState?.gameId === 'paranoia') {
+      expect(p3Snap.gameState.secretPromptForAsker).toBeNull();
+    }
+
+    // p1 rerolls then sets a custom prompt, then picks p2
+    expect(
+      store.applyGameAction(roomCode, p1.playerId, { gameId: 'paranoia', type: 'reroll_prompt' }).ok
+    ).toBe(true);
+    expect(
+      store.applyGameAction(roomCode, p1.playerId, {
+        gameId: 'paranoia',
+        type: 'set_custom_prompt',
+        text: 'hay trễ hẹn nhất hội'
+      }).ok
+    ).toBe(true);
+    const afterCustom = store.getSnapshotForPlayer(roomCode, p1.playerId)!;
+    if (afterCustom.gameState?.gameId === 'paranoia') {
+      expect(afterCustom.gameState.secretPromptForAsker).toContain('Ai là người hay trễ hẹn nhất hội');
+      expect(afterCustom.gameState.secretPromptForAsker).not.toBe(firstPrompt);
+    }
+
+    const picked = store.applyGameAction(roomCode, p1.playerId, {
+      gameId: 'paranoia',
+      type: 'pick_target',
+      targetPlayerId: p2.playerId
+    });
+    expect(picked.ok).toBe(true);
+
+    // During dilemma, even asker no longer receives secretPromptForAsker, and p3 cannot resolve p2's dilemma
+    const p1Dilemma = store.getSnapshotForPlayer(roomCode, p1.playerId)!;
+    if (p1Dilemma.gameState?.gameId === 'paranoia') {
+      expect(p1Dilemma.gameState.stage).toBe('dilemma');
+      expect(p1Dilemma.gameState.secretPromptForAsker).toBeNull();
+      expect(p1Dilemma.gameState.revealedPrompt).toBeNull();
+    }
+    const p3Blocked = store.applyGameAction(roomCode, p3.playerId, {
+      gameId: 'paranoia',
+      type: 'resolve_dilemma',
+      choice: 'drink_to_reveal'
+    });
+    expect(p3Blocked.ok).toBe(false);
+
+    // p2 drinks +1 sip to reveal prompt
+    const revealed = store.applyGameAction(roomCode, p2.playerId, {
+      gameId: 'paranoia',
+      type: 'resolve_dilemma',
+      choice: 'drink_to_reveal'
+    });
+    expect(revealed.ok).toBe(true);
+    const p3After = store.getSnapshotForPlayer(roomCode, p3.playerId)!;
+    expect(p3After.players.find((p) => p.id === p2.playerId)?.sips).toBe(1);
+    if (p3After.gameState?.gameId === 'paranoia') {
+      expect(p3After.gameState.outcome).toBe('revealed');
+      expect(p3After.gameState.revealedPrompt).toContain('hay trễ hẹn nhất hội');
+    }
+
+    // Round 2 passes turn to p2; p2 picks p3 and p3 accepts mystery (0 sips, stays null forever)
+    expect(
+      store.applyGameAction(roomCode, p2.playerId, { gameId: 'paranoia', type: 'next_turn' }).ok
+    ).toBe(true);
+    expect(
+      store.applyGameAction(roomCode, p2.playerId, {
+        gameId: 'paranoia',
+        type: 'pick_target',
+        targetPlayerId: p3.playerId
+      }).ok
+    ).toBe(true);
+    expect(
+      store.applyGameAction(roomCode, p3.playerId, {
+        gameId: 'paranoia',
+        type: 'resolve_dilemma',
+        choice: 'accept_mystery'
+      }).ok
+    ).toBe(true);
+    const finalSnap = store.getSnapshotForPlayer(roomCode, p3.playerId)!;
+    expect(finalSnap.players.find((p) => p.id === p3.playerId)?.sips).toBe(0);
+    if (finalSnap.gameState?.gameId === 'paranoia') {
+      expect(finalSnap.gameState.outcome).toBe('kept_secret');
+      expect(finalSnap.gameState.revealedPrompt).toBeNull();
+    }
+  });
+
+  it('supports Mr. White in undercover_spy: blank word, last-chance guess comeback win, and stat tracking', () => {
+    const { store, roomCode, players } = setupRoomWithPlayers(['An', 'Binh', 'Chi', 'Dung', 'Em']);
+    const [p1] = players;
+
+    const start = store.hostStartGame(roomCode, p1.playerId, 'undercover_spy', {
+      spyCount: 1,
+      includeMrWhite: true
+    });
+    expect(start.ok).toBe(true);
+    if (!start.ok) return;
+
+    let mrWhiteId = '';
+    let civilianWord = '';
+    for (const p of players) {
+      const snap = store.getSnapshotForPlayer(roomCode, p.playerId)!;
+      if (snap.gameState?.gameId === 'undercover_spy') {
+        expect(snap.gameState.hasMrWhite).toBe(true);
+        if (snap.gameState.mySecret?.isMrWhite) {
+          mrWhiteId = p.playerId;
+          expect(snap.gameState.mySecret.word).toBe('');
+        } else if (snap.gameState.mySecret?.word) {
+          // Spy count = 1 so at least 3 players share the civilian word
+          const word = snap.gameState.mySecret.word;
+          if (!civilianWord) {
+            civilianWord = word;
+          }
+        }
+      }
+    }
+    expect(mrWhiteId).toBeTruthy();
+
+    // Find true civilian word by finding word held by >1 player
+    const wordCounts = new Map<string, number>();
+    for (const p of players) {
+      const snap = store.getSnapshotForPlayer(roomCode, p.playerId)!;
+      if (snap.gameState?.gameId === 'undercover_spy' && snap.gameState.mySecret?.word) {
+        const w = snap.gameState.mySecret.word;
+        wordCounts.set(w, (wordCounts.get(w) ?? 0) + 1);
+      }
+    }
+    for (const [w, count] of wordCounts.entries()) {
+      if (count >= 2) {
+        civilianWord = w;
+      }
+    }
+    expect(civilianWord).toBeTruthy();
+
+    // Open voting & vote out Mr. White
+    expect(store.applyGameAction(roomCode, p1.playerId, { gameId: 'undercover_spy', type: 'open_voting' }).ok).toBe(true);
+    for (const p of players) {
+      if (p.playerId !== mrWhiteId) {
+        store.applyGameAction(roomCode, p.playerId, {
+          gameId: 'undercover_spy',
+          type: 'cast_vote',
+          targetPlayerId: mrWhiteId
+        });
+      }
+    }
+    const revealed = store.applyGameAction(roomCode, p1.playerId, {
+      gameId: 'undercover_spy',
+      type: 'reveal_votes'
+    });
+    expect(revealed.ok).toBe(true);
+    if (revealed.ok) {
+      const gs = revealed.room.gameState as Extract<GameState, { gameId: 'undercover_spy' }>;
+      expect(gs.stage).toBe('mr_white_guess');
+      expect(gs.mrWhiteGuessTargetId).toBe(mrWhiteId);
+    }
+
+    // Mr. White guesses normalized civilian word -> wins immediately
+    const winRes = store.applyGameAction(roomCode, mrWhiteId, {
+      gameId: 'undercover_spy',
+      type: 'mr_white_guess',
+      guess: `  ${civilianWord.toUpperCase()}  `
+    });
+    expect(winRes.ok).toBe(true);
+    if (winRes.ok) {
+      const gs = winRes.room.gameState as Extract<GameState, { gameId: 'undercover_spy' }>;
+      expect(gs.stage).toBe('finished');
+      expect(gs.winnerFaction).toBe('mr_white');
+      expect(winRes.room.partyStats.spyWinsByPlayerId[mrWhiteId]).toBe(1);
+    }
+  });
+
+  it('supports Deep Talk 3-tier depths (>=120 prompts), anonymous Lobby inside-jokes, quick reactions, non-alc mode, and random picker', () => {
+    expect(DEEP_TALK_DECK.length).toBeGreaterThanOrEqual(120);
+    expect(DEEP_TALK_DECK.filter((q) => q.depth === 'wildcard').length).toBeGreaterThanOrEqual(15);
+
+    const { store, roomCode, players } = setupRoomWithPlayers(['An', 'Binh']);
+    const [p1, p2] = players;
+
+    // Non-alcoholic toggle + quick reaction + random picker
+    const nonAlc = store.partySetNonAlcoholic(roomCode, p2.playerId, true);
+    expect(nonAlc.ok).toBe(true);
+    if (nonAlc.ok) {
+      expect(nonAlc.room.players.find((p) => p.id === p2.playerId)?.nonAlcoholic).toBe(true);
+    }
+
+    const react1 = store.partyReact(roomCode, p1.playerId, 'busted');
+    expect(react1.ok).toBe(true);
+    const reactCooldown = store.partyReact(roomCode, p1.playerId, 'laugh');
+    expect(reactCooldown.ok).toBe(false);
+
+    const spun = store.partySpinPicker(roomCode, p1.playerId, 'Mở bát vòng 1');
+    expect(spun.ok).toBe(true);
+    if (spun.ok) {
+      expect(spun.picker.candidateNames.length).toBe(2);
+    }
+
+    // Anonymous Lobby inside joke should increment count without exposing text or author, then feed into Most Likely
+    const joked = store.partySubmitInsideJoke(roomCode, p2.playerId, 'most_likely', 'ngủ gục sớm nhất');
+    expect(joked.ok).toBe(true);
+    if (joked.ok) {
+      expect(joked.room.insideJokeCounts.most_likely).toBe(1);
+      expect(JSON.stringify(joked.room)).not.toContain('ngủ gục sớm nhất');
+      expect(joked.room.feed[joked.room.feed.length - 1]?.playerNickname).toBeUndefined();
+    }
+
+    const startedMl = store.hostStartGame(roomCode, p1.playerId, 'most_likely');
+    expect(startedMl.ok).toBe(true);
+    if (startedMl.ok && startedMl.room.gameState?.gameId === 'most_likely') {
+      expect(startedMl.room.gameState.currentPrompt.text).toContain('Ai là người ngủ gục sớm nhất');
+      expect(startedMl.room.gameState.currentPrompt.isCustom).toBe(true);
+      expect(startedMl.room.insideJokeCounts.most_likely).toBe(0);
+    }
+
+    // Deep talk depth switch
+    const startedDt = store.hostStartGame(roomCode, p1.playerId, 'deep_talk', {
+      topic: 'love',
+      depth: 'wildcard'
+    });
+    expect(startedDt.ok).toBe(true);
+    if (startedDt.ok && startedDt.room.gameState?.gameId === 'deep_talk') {
+      expect(startedDt.room.gameState.depth).toBe('wildcard');
+      expect(startedDt.room.gameState.currentPrompt.depth).toBe('wildcard');
+    }
+  });
+});

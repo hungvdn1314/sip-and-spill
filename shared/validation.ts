@@ -3,15 +3,22 @@ import {
   GAME_CATALOG,
   MAX_NICKNAME_LENGTH,
   MOOD_OPTIONS,
+  REACTION_OPTIONS,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH
 } from './constants';
-import type { AvatarId, GameId, MoodId } from './types';
+import type { AvatarId, GameId, InsideJokeTargetGame, MoodId, ReactionKind } from './types';
 
 const ROOM_CODE_CHAR_SET = new Set(ROOM_CODE_ALPHABET.split(''));
 const AVATAR_ID_SET = new Set<string>(AVATAR_OPTIONS.map((item) => item.id));
 const MOOD_ID_SET = new Set<string>(MOOD_OPTIONS.map((item) => item.id));
 const GAME_ID_SET = new Set<string>(GAME_CATALOG.map((item) => item.id));
+const REACTION_ID_SET = new Set<string>(REACTION_OPTIONS.map((item) => item.id));
+const INSIDE_JOKE_TARGET_SET = new Set<string>([
+  'most_likely',
+  'truth_or_dare',
+  'never_have_i_ever'
+]);
 
 export function normalizeRoomCode(raw: string): string {
   return raw.trim().toUpperCase();
@@ -77,4 +84,12 @@ export function isValidMoodId(val: unknown): val is MoodId | null {
 
 export function isValidGameId(val: unknown): val is GameId {
   return typeof val === 'string' && GAME_ID_SET.has(val);
+}
+
+export function isValidReactionKind(val: unknown): val is ReactionKind {
+  return typeof val === 'string' && REACTION_ID_SET.has(val);
+}
+
+export function isValidInsideJokeTarget(val: unknown): val is InsideJokeTargetGame {
+  return typeof val === 'string' && INSIDE_JOKE_TARGET_SET.has(val);
 }

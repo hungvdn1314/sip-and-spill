@@ -39,6 +39,21 @@ function drawNextTruthOrDarePrompt(
   mode: 'truth' | 'dare',
   intensity: 'chill' | 'spicy'
 ): TruthOrDarePrompt {
+  const customPool = privateState.insideJokePool?.truth_or_dare;
+  if (customPool && customPool.length > 0) {
+    const matchIdx = customPool.findIndex((item) => item.type === mode);
+    if (matchIdx >= 0) {
+      const [joke] = customPool.splice(matchIdx, 1);
+      return {
+        id: joke.id,
+        type: mode,
+        intensity,
+        text: joke.text,
+        penaltySips: intensity === 'spicy' ? 2 : 1,
+        isCustom: true
+      };
+    }
+  }
   const pool = TRUTH_OR_DARE_DECK.filter(
     (item) => item.type === mode && item.intensity === intensity
   );
@@ -261,6 +276,7 @@ export function handleTruthOrDareAction(
       state.turnPlayerId = ctx.getNextTurnPlayerId(room.players, state.turnPlayerId);
       state.chosenMode = null;
       state.currentPrompt = null;
+      ctx.recordStat?.('round_played');
 
       return { ok: true, changed: true };
     }

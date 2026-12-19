@@ -30,6 +30,11 @@ import {
   initNeverHaveIEverState
 } from './neverHaveIEver';
 import {
+  advanceParanoiaTurn,
+  handleParanoiaAction,
+  initParanoiaState
+} from './paranoia';
+import {
   advanceTruthOrDareTurn,
   handleTruthOrDareAction,
   initTruthOrDareState
@@ -58,10 +63,20 @@ export interface PrivateGameState {
     civilianWord: string;
     spyWord: string;
     spyPlayerIds: Set<string>;
+    mrWhitePlayerId: string | null;
     participantIds: Set<string>;
     votes: Record<string, string>;
     usedPairIds: Set<string>;
   } | null;
+  paranoiaSecret: {
+    promptText: string;
+    usedIds: Set<string>;
+  } | null;
+  insideJokePool: {
+    most_likely: Array<{ id: string; text: string }>;
+    truth_or_dare: Array<{ id: string; type: 'truth' | 'dare'; text: string }>;
+    never_have_i_ever: Array<{ id: string; text: string }>;
+  };
   reflexStartMs?: number | null;
   reflexBeatMs?: number;
 }
@@ -96,6 +111,15 @@ export interface GameEngineContext {
   createId: (prefix: string) => string;
   scheduleReflexCountdown?: () => void;
   clearReflexCountdown?: () => void;
+  recordStat?: (
+    kind:
+      | 'most_likely_target'
+      | 'reflex_fastest'
+      | 'reflex_slowest'
+      | 'spy_win'
+      | 'round_played',
+    playerId?: string
+  ) => void;
 }
 
 export function createEmptyPrivateState(): PrivateGameState {
@@ -107,6 +131,12 @@ export function createEmptyPrivateState(): PrivateGameState {
     nhieDeckQueue: [],
     deepTalkUsedIds: new Set<string>(),
     spySecret: null,
+    paranoiaSecret: null,
+    insideJokePool: {
+      most_likely: [],
+      truth_or_dare: [],
+      never_have_i_ever: []
+    },
     reflexStartMs: null
   };
 }
@@ -152,9 +182,21 @@ export function createInitialGameState(
     case 'never_have_i_ever':
       return initNeverHaveIEverState(room, privateState);
     case 'undercover_spy':
-      return initUndercoverSpyState(room, privateState, options?.spyCount);
+      return initUndercoverSpyState(
+        room,
+        privateState,
+        options?.spyCount,
+        options?.includeMrWhite
+      );
     case 'deep_talk':
-      return initDeepTalkState(room, privateState, options?.topic ?? 'all');
+      return initDeepTalkState(
+        room,
+        privateState,
+        options?.topic ?? 'all',
+        options?.depth ?? 'all'
+      );
+    case 'paranoia':
+      return initParanoiaState(room, privateState);
   }
 }
 
@@ -236,6 +278,15 @@ export function dispatchGameAction(
         action,
         ctx
       );
+    case 'paranoia':
+      return handleParanoiaAction(
+        room,
+        room.gameState as Extract<GameState, { gameId: 'paranoia' }>,
+        privateState,
+        player,
+        action,
+        ctx
+      );
     default:
       return {
         ok: false,
@@ -272,6 +323,9 @@ export function advanceTurnByHost(
       return true;
     case 'deep_talk':
       advanceDeepTalkTurn(room, room.gameState, privateState, ctx);
+      return true;
+    case 'paranoia':
+      advanceParanoiaTurn(room, room.gameState, privateState, ctx);
       return true;
   }
 }
@@ -385,6 +439,14 @@ export function cleanupRemovedPlayerFromGame(
     }
     if (remainingPlayers.length > 0) {
       evaluateUndercoverWinCondition(room, gs, privateState, ctx);
+    }
+  } else if (gs.gameId === 'paranoia') {
+    if (gs.targetPlayerId === removedId && gs.stage === 'dilemma') {
+      gs.targetPlayerId = null;
+      gs.targetNickname = null;
+      gs.stage = 'picking';
+      gs.outcome = null;
+      gs.revealedPrompt = null;
     }
   }
 }

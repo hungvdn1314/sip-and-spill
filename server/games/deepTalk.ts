@@ -1,5 +1,6 @@
-import { DEEP_TALK_TOPICS } from '../../shared/constants';
+import { DEEP_TALK_DEPTHS, DEEP_TALK_TOPICS } from '../../shared/constants';
 import type {
+  DeepTalkDepth,
   DeepTalkPrompt,
   DeepTalkState,
   DeepTalkTopic,
@@ -15,19 +16,29 @@ import type {
 } from './index';
 
 const VALID_TOPICS = new Set<string>(DEEP_TALK_TOPICS.map((t) => t.id));
+const VALID_DEPTHS = new Set<string>(DEEP_TALK_DEPTHS.map((d) => d.id));
 
-function getPoolForTopic(topic: DeepTalkTopic): ReadonlyArray<DeepTalkPrompt> {
-  if (topic === 'all') {
-    return DEEP_TALK_DECK;
+function getPoolForTopicAndDepth(
+  topic: DeepTalkTopic,
+  depth: DeepTalkDepth
+): ReadonlyArray<DeepTalkPrompt> {
+  const byTopic =
+    topic === 'all'
+      ? DEEP_TALK_DECK
+      : DEEP_TALK_DECK.filter((item) => item.topic === topic);
+  if (depth === 'all') {
+    return byTopic;
   }
-  return DEEP_TALK_DECK.filter((item) => item.topic === topic);
+  const filtered = byTopic.filter((item) => item.depth === depth);
+  return filtered.length > 0 ? filtered : byTopic;
 }
 
 function drawNextDeepTalkPrompt(
   privateState: PrivateGameState,
-  topic: DeepTalkTopic
+  topic: DeepTalkTopic,
+  depth: DeepTalkDepth
 ): { prompt: DeepTalkPrompt; remainingInTopic: number; totalInTopic: number } {
-  const pool = getPoolForTopic(topic);
+  const pool = getPoolForTopicAndDepth(topic, depth);
   let available = pool.filter((item) => !privateState.deepTalkUsedIds.has(item.id));
   if (available.length === 0) {
     for (const item of pool) {
@@ -52,11 +63,13 @@ function drawNextDeepTalkPrompt(
 export function initDeepTalkState(
   room: RoomStateData,
   privateState: PrivateGameState,
-  topic: DeepTalkTopic = 'all'
+  topic: DeepTalkTopic = 'all',
+  depth: DeepTalkDepth = 'all'
 ): DeepTalkState {
   privateState.deepTalkUsedIds = new Set<string>();
   const safeTopic: DeepTalkTopic = VALID_TOPICS.has(topic) ? topic : 'all';
-  const drawn = drawNextDeepTalkPrompt(privateState, safeTopic);
+  const safeDepth: DeepTalkDepth = VALID_DEPTHS.has(depth) ? depth : 'all';
+  const drawn = drawNextDeepTalkPrompt(privateState, safeTopic, safeDepth);
   const firstPlayer = room.players.find((p) => p.connected) ?? room.players[0];
 
   return {
@@ -64,6 +77,7 @@ export function initDeepTalkState(
     round: 1,
     turnPlayerId: firstPlayer ? firstPlayer.id : '',
     topic: safeTopic,
+    depth: safeDepth,
     currentPrompt: drawn.prompt,
     remainingInTopic: drawn.remainingInTopic,
     totalInTopic: drawn.totalInTopic
@@ -97,7 +111,7 @@ export function handleDeepTalkAction(
       }
 
       state.topic = action.topic;
-      const drawn = drawNextDeepTalkPrompt(privateState, action.topic);
+      const drawn = drawNextDeepTalkPrompt(privateState, action.topic, state.depth);
       state.currentPrompt = drawn.prompt;
       state.remainingInTopic = drawn.remainingInTopic;
       state.totalInTopic = drawn.totalInTopic;
@@ -108,8 +122,29 @@ export function handleDeepTalkAction(
       return { ok: true, changed: true };
     }
 
+    case 'set_depth': {
+      if (!VALID_DEPTHS.has(action.depth)) {
+        return {
+          ok: false,
+          code: 'INVALID_ACTION',
+          message: 'Tầng câu hỏi không hợp lệ.'
+        };
+      }
+
+      state.depth = action.depth;
+      const drawn = drawNextDeepTalkPrompt(privateState, state.topic, action.depth);
+      state.currentPrompt = drawn.prompt;
+      state.remainingInTopic = drawn.remainingInTopic;
+      state.totalInTopic = drawn.totalInTopic;
+
+      const label =
+        DEEP_TALK_DEPTHS.find((d) => d.id === action.depth)?.label ?? action.depth;
+      ctx.addFeed('game', `${player.nickname} chọn tầng câu hỏi: ${label}.`, player);
+      return { ok: true, changed: true };
+    }
+
     case 'change_card': {
-      const drawn = drawNextDeepTalkPrompt(privateState, state.topic);
+      const drawn = drawNextDeepTalkPrompt(privateState, state.topic, state.depth);
       state.currentPrompt = drawn.prompt;
       state.remainingInTopic = drawn.remainingInTopic;
       state.totalInTopic = drawn.totalInTopic;
@@ -137,7 +172,7 @@ export function advanceDeepTalkTurn(
   privateState: PrivateGameState,
   ctx: GameEngineContext
 ): void {
-  const drawn = drawNextDeepTalkPrompt(privateState, state.topic);
+  const drawn = drawNextDeepTalkPrompt(privateState, state.topic, state.depth);
   state.round += 1;
   state.turnPlayerId = ctx.getNextTurnPlayerId(room.players, state.turnPlayerId);
   state.currentPrompt = drawn.prompt;

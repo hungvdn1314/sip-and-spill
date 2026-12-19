@@ -7,8 +7,7 @@ import {
   Pencil,
   RefreshCw,
   Shuffle,
-  SkipForward,
-  Sparkles
+  SkipForward
 } from 'lucide-react';
 import { MAX_CUSTOM_PROMPT_LENGTH } from '../../../../shared/constants';
 import { formatTruthOrDarePrompt } from '../../../../shared/formatting';
@@ -70,45 +69,54 @@ export function TruthOrDareView({
       style={{ width: '100%', minWidth: 0 }}
       aria-label="Thật Hay Thách"
     >
-      {/* Intensity Bar */}
-      <div className="card stack-sm">
-        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+      {/* Merged Compact Turn + Intensity Header */}
+      <div
+        className="card row-between"
+        style={{
+          padding: '12px 14px',
+          flexWrap: 'wrap',
+          gap: 8,
+          borderColor: isMyTurn ? 'var(--accent-border)' : 'var(--border-subtle)'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+          <Flame size={17} style={{ color: 'var(--accent-text)', flexShrink: 0 }} aria-hidden="true" />
           <span
             className="font-display"
             style={{
-              fontSize: 14,
-              fontWeight: 700,
-              color: 'var(--text-secondary)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6
+              fontWeight: 800,
+              fontSize: 16,
+              color: isMyTurn ? 'var(--accent-text)' : 'var(--text-primary)'
             }}
           >
-            <Flame size={16} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
-            <span>Cấp độ bàn nhậu</span>
+            {isMyTurn ? 'Lượt của bạn!' : `Lượt của ${turnPlayer?.nickname ?? 'bạn chơi'}`}
           </span>
-
-          {!isHost && (
-            <span
-              className={`pill ${state.intensity === 'spicy' ? 'pill-danger' : 'pill-accent'}`}
-            >
-              {state.intensity === 'spicy' ? 'Tới Bến' : 'Khởi Động'}
-            </span>
+          <span className="pill font-mono">Vòng {state.round}</span>
+          {state.lastOutcome === 'completed' && (
+            <span className="pill pill-success">Hoàn thành</span>
+          )}
+          {state.lastOutcome === 'drank_penalty' && (
+            <span className="pill pill-danger">Chịu phạt</span>
           )}
         </div>
 
-        {isHost && (
+        {isHost ? (
           <div
             style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-              gap: 8
+              display: 'inline-flex',
+              gap: 4,
+              padding: 3,
+              borderRadius: 'var(--radius-pill)',
+              backgroundColor: 'var(--bg-elevated)',
+              border: '1px solid var(--border-subtle)'
             }}
+            role="group"
+            aria-label="Cấp độ bàn nhậu"
           >
             <button
               type="button"
-              className={`btn ${state.intensity === 'chill' ? 'btn-primary' : 'btn-secondary'}`}
-              style={{ minHeight: 44, minWidth: 44, width: '100%', fontSize: 14 }}
+              className={`mood-chip ${state.intensity === 'chill' ? 'mood-chip--active' : ''}`}
+              style={{ minHeight: 44, border: 'none', padding: '6px 12px', fontSize: 12 }}
               onClick={() =>
                 onGameAction({
                   gameId: 'truth_or_dare',
@@ -117,14 +125,12 @@ export function TruthOrDareView({
                 })
               }
             >
-              <Sparkles size={16} aria-hidden="true" />
-              <span>Khởi Động</span>
+              Khởi Động
             </button>
-
             <button
               type="button"
-              className={`btn ${state.intensity === 'spicy' ? 'btn-primary' : 'btn-secondary'}`}
-              style={{ minHeight: 44, minWidth: 44, width: '100%', fontSize: 14 }}
+              className={`mood-chip ${state.intensity === 'spicy' ? 'mood-chip--active' : ''}`}
+              style={{ minHeight: 44, border: 'none', padding: '6px 12px', fontSize: 12 }}
               onClick={() =>
                 onGameAction({
                   gameId: 'truth_or_dare',
@@ -133,62 +139,27 @@ export function TruthOrDareView({
                 })
               }
             >
-              <Flame size={16} aria-hidden="true" />
-              <span>Tới Bến</span>
+              Tới Bến
             </button>
           </div>
-        )}
-      </div>
-
-      {/* Turn Banner */}
-      <div
-        className="card"
-        style={{
-          borderColor: isMyTurn ? 'var(--accent-border)' : 'var(--border-subtle)',
-          backgroundColor: isMyTurn ? 'var(--accent-subtle)' : 'var(--bg-surface)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 8
-        }}
-      >
-        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <span
-            className="font-display"
-            style={{
-              fontWeight: 800,
-              fontSize: 17,
-              color: isMyTurn ? 'var(--accent-text)' : 'var(--text-primary)',
-              overflowWrap: 'anywhere'
-            }}
-          >
-            {isMyTurn
-              ? 'Lượt của bạn!'
-              : `Lượt của ${turnPlayer?.nickname ?? 'bạn chơi'}`}
+        ) : (
+          <span className={`pill ${state.intensity === 'spicy' ? 'pill-danger' : 'pill-accent'}`}>
+            {state.intensity === 'spicy' ? 'Tới Bến' : 'Khởi Động'}
           </span>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <span className="pill font-mono">Vòng {state.round}</span>
-            {state.lastOutcome === 'completed' && (
-              <span className="pill pill-success">Lượt trước: Hoàn thành</span>
-            )}
-            {state.lastOutcome === 'drank_penalty' && (
-              <span className="pill pill-danger">Lượt trước: Chịu phạt</span>
-            )}
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Step 1: Choose Mode */}
       {!prompt ? (
         <div className="card stack-md">
-          <div className="stack-sm" style={{ textAlign: 'center', padding: '8px 0' }}>
+          <div className="stack-sm" style={{ textAlign: 'center', padding: '6px 0' }}>
             <h2 className="font-display" style={{ fontSize: 21, fontWeight: 800 }}>
               {isMyTurn
                 ? 'Bạn chọn Thật hay Thách?'
                 : `${turnPlayer?.nickname ?? 'Bạn chơi'} chọn kèo nào?`}
             </h2>
             <p className="text-secondary" style={{ fontSize: 14 }}>
-              Không làm nổi hoặc né câu hỏi thì tự giác nâng ly +2 ngụm.
+              Không làm nổi hoặc né câu hỏi thì tự giác nâng ly cùng bàn.
             </p>
           </div>
 
@@ -258,8 +229,16 @@ export function TruthOrDareView({
           )}
         </div>
       ) : (
-        /* Step 2: Prompt Display & Resolution */
-        <div className="card stack-md">
+        /* Step 2: De-nested Prompt Card & Resolution */
+        <div
+          className="card stack-md"
+          style={{
+            borderColor:
+              prompt.type === 'truth'
+                ? 'rgba(56, 189, 248, 0.35)'
+                : 'var(--accent-border)'
+          }}
+        >
           <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <span
@@ -276,44 +255,19 @@ export function TruthOrDareView({
             </span>
           </div>
 
-            <div
-              className="card-elevated"
-              style={{
-                padding: 18,
-                borderColor:
-                  prompt.type === 'truth'
-                    ? 'rgba(56, 189, 248, 0.35)'
-                    : 'var(--accent-border)'
-              }}
-            >
-            <p
-              className="font-display"
-              style={{
-                fontSize: 19,
-                fontWeight: 700,
-                lineHeight: 1.45,
-                color: 'var(--text-primary)',
-                overflowWrap: 'anywhere'
-              }}
-            >
-              {prompt.text}
-            </p>
-          </div>
-
-          <div
+          <p
+            className="font-display"
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 6,
-              fontSize: 13,
+              fontSize: 21,
               fontWeight: 700,
-              color: 'var(--text-secondary)'
+              lineHeight: 1.44,
+              color: 'var(--text-primary)',
+              overflowWrap: 'anywhere',
+              padding: '6px 0'
             }}
           >
-            <Beer size={16} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
-            <span>Bỏ qua hoặc từ chối: +{prompt.penaltySips} ngụm</span>
-          </div>
+            {prompt.text}
+          </p>
 
           {canControlTurn ? (
             <div className="stack-sm">
@@ -393,37 +347,45 @@ export function TruthOrDareView({
                 </form>
               )}
 
-              <button
-                type="button"
-                className="btn btn-primary btn-block"
-                style={{ minHeight: 48, minWidth: 44, width: '100%' }}
-                onClick={() =>
-                  onGameAction({
-                    gameId: 'truth_or_dare',
-                    type: 'resolve',
-                    outcome: 'completed'
-                  })
-                }
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                  gap: 8
+                }}
               >
-                <Check size={18} aria-hidden="true" />
-                <span>Đã Hoàn Thành</span>
-              </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ minHeight: 48, minWidth: 44, width: '100%' }}
+                  onClick={() =>
+                    onGameAction({
+                      gameId: 'truth_or_dare',
+                      type: 'resolve',
+                      outcome: 'completed'
+                    })
+                  }
+                >
+                  <Check size={18} aria-hidden="true" />
+                  <span>Đã Hoàn Thành</span>
+                </button>
 
-              <button
-                type="button"
-                className="btn btn-danger btn-block"
-                style={{ minHeight: 48, minWidth: 44, width: '100%' }}
-                onClick={() =>
-                  onGameAction({
-                    gameId: 'truth_or_dare',
-                    type: 'resolve',
-                    outcome: 'drank_penalty'
-                  })
-                }
-              >
-                <Beer size={18} aria-hidden="true" />
-                <span>Chịu Phạt (+{prompt.penaltySips} Ngụm)</span>
-              </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  style={{ minHeight: 48, minWidth: 44, width: '100%' }}
+                  onClick={() =>
+                    onGameAction({
+                      gameId: 'truth_or_dare',
+                      type: 'resolve',
+                      outcome: 'drank_penalty'
+                    })
+                  }
+                >
+                  <Beer size={18} aria-hidden="true" />
+                  <span>Chịu Phạt</span>
+                </button>
+              </div>
             </div>
           ) : (
             <div

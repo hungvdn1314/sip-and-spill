@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Beer,
   Dices,
+  Ear,
   Eye,
   Flame,
   LogIn,
@@ -51,6 +52,8 @@ function GamePreviewIcon({ gameId }: { gameId: GameId }) {
       return <Eye size={18} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />;
     case 'deep_talk':
       return <Moon size={18} style={{ color: 'var(--champagne)' }} aria-hidden="true" />;
+    case 'paranoia':
+      return <Ear size={18} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />;
   }
 }
 

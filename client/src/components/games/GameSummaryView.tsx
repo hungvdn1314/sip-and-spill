@@ -1,6 +1,13 @@
-import { Beer, Crown, Gamepad2, Home, RotateCcw, Shield, Trophy } from 'lucide-react';
+import { useState } from 'react';
+import { Award, Crown, Gamepad2, Home, RotateCcw, Share2, Trophy, Users } from 'lucide-react';
 import { GAME_CATALOG } from '../../../../shared/constants';
 import type { GameId, Player, RoomSnapshot } from '../../../../shared/types';
+import {
+  computePartyAwards,
+  renderPartyRecapPng,
+  shareOrDownloadRecap
+} from '../../lib/recapCanvas';
+import { AvatarIcon } from '../TopBar';
 
 interface GameSummaryViewProps {
   room: RoomSnapshot;
@@ -11,19 +18,6 @@ interface GameSummaryViewProps {
   onSwitchGame: (gameId: GameId) => void;
 }
 
-function getPartyTitle(sips: number, index: number): string {
-  if (sips === 0) {
-    return 'Người giữ nhịp tỉnh táo';
-  }
-  if (index === 0) {
-    return 'Chiến thần bàn nhậu';
-  }
-  if (index === 1) {
-    return 'Tay nâng ly bền bỉ';
-  }
-  return 'Đồng đội hết mình';
-}
-
 export function GameSummaryView({
   room,
   me,
@@ -32,6 +26,30 @@ export function GameSummaryView({
   onEndToLobby,
   onSwitchGame
 }: GameSummaryViewProps) {
+  const [exportingRecap, setExportingRecap] = useState(false);
+  const [recapStatus, setRecapStatus] = useState<string | null>(null);
+
+  const awards = computePartyAwards(room);
+
+  const handleShareRecap = async () => {
+    if (exportingRecap) return;
+    setExportingRecap(true);
+    setRecapStatus(null);
+    try {
+      const blob = await renderPartyRecapPng(room, awards);
+      const outcome = await shareOrDownloadRecap(blob, room.code);
+      setRecapStatus(
+        outcome === 'shared'
+          ? 'Đã mở bảng chia sẻ ảnh tổng kết!'
+          : 'Đã tải ảnh tổng kết 9:16 về máy!'
+      );
+    } catch {
+      setRecapStatus('Không thể xuất ảnh trên trình duyệt này.');
+    } finally {
+      setExportingRecap(false);
+    }
+  };
+
   const gameOverReason =
     room.gameState?.gameId === 'kings_cup' ? room.gameState.gameOverReason : null;
 
@@ -43,14 +61,7 @@ export function GameSummaryView({
   const subheadline =
     gameOverReason === 'deck_empty'
       ? 'Cả bàn đã chiến sạch 52 lá bài hôm nay.'
-      : 'Bảng xếp hạng tửu lượng tạm thời của cả bàn.';
-
-  const sortedPlayers = [...room.players].sort((a, b) => {
-    if (b.sips !== a.sips) {
-      return b.sips - a.sips;
-    }
-    return a.joinedAt - b.joinedAt;
-  });
+      : 'Khoảnh khắc đáng nhớ của cả hội bạn trên bàn tiệc.';
 
   return (
     <section
@@ -89,117 +100,117 @@ export function GameSummaryView({
         <p className="text-secondary" style={{ fontSize: 14 }}>
           {subheadline}
         </p>
+
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={exportingRecap}
+          style={{ minHeight: 48, marginTop: 4 }}
+          onClick={() => void handleShareRecap()}
+          data-testid="share-recap-btn"
+        >
+          <Share2 size={17} aria-hidden="true" />
+          <span>{exportingRecap ? 'Đang vẽ ảnh...' : 'Lưu / Chia Sẻ Ảnh Kỷ Niệm'}</span>
+        </button>
+
+        {recapStatus && (
+          <span style={{ fontSize: 12, color: 'var(--champagne)', fontWeight: 600 }}>
+            {recapStatus}
+          </span>
+        )}
       </div>
 
-      {/* Leaderboard */}
+      {/* Party Wrapped Awards (Non-sip event awards) */}
+      {awards.length > 0 && (
+        <div className="card stack-sm" aria-label="Danh hiệu Party Wrapped">
+          <div className="row-between">
+            <h3
+              className="font-display"
+              style={{ fontSize: 16, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <Award size={17} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
+              <span>Danh Hiệu Party Wrapped</span>
+            </h3>
+            <span className="pill font-mono">{room.partyStats?.roundsPlayed ?? 0} vòng</span>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+              gap: 8
+            }}
+          >
+            {awards.map((award) => (
+              <div
+                key={award.id}
+                className="card-elevated stack-sm"
+                style={{
+                  padding: '12px',
+                  gap: 4,
+                  borderColor:
+                    award.accent === 'ember'
+                      ? 'var(--accent-border)'
+                      : award.accent === 'champagne'
+                        ? 'var(--champagne-border)'
+                        : 'rgba(34, 197, 94, 0.35)'
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.05em',
+                    color:
+                      award.accent === 'ember'
+                        ? 'var(--accent-text)'
+                        : award.accent === 'champagne'
+                          ? 'var(--champagne)'
+                          : 'var(--status-success-text)'
+                  }}
+                >
+                  {award.title}
+                </span>
+                <strong style={{ fontSize: 16, overflowWrap: 'anywhere' }}>
+                  {award.winnerName}
+                </strong>
+                <span className="text-secondary" style={{ fontSize: 12 }}>
+                  {award.detail}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Clean Party Lineup (Zero Sip Tracking) */}
       <div className="card stack-sm">
         <div className="row-between">
-          <h3 className="font-display" style={{ fontSize: 16, fontWeight: 700 }}>
-            Bảng Xếp Hạng Ngụm
+          <h3
+            className="font-display"
+            style={{ fontSize: 16, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          >
+            <Users size={16} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
+            <span>Đội Hình Bàn Tiệc</span>
           </h3>
-          <span className="pill font-mono">{sortedPlayers.length} người</span>
+          <span className="pill font-mono">{room.players.length} chiến hữu</span>
         </div>
 
-        <div className="stack-sm">
-          {sortedPlayers.map((player, index) => {
-            const isTop = index === 0 && player.sips > 0;
+        <div className="row-wrap" style={{ gap: 8 }}>
+          {room.players.map((player) => {
             const isMe = player.id === me.id;
-            const title = getPartyTitle(player.sips, index);
-
             return (
               <div
                 key={player.id}
-                className="card-elevated row-between"
-                style={{
-                  padding: '12px 14px',
-                  borderColor: isTop
-                    ? 'var(--champagne-border)'
-                    : isMe
-                      ? 'var(--border-strong)'
-                      : 'var(--border-subtle)',
-                  gap: 10
-                }}
+                className={`pill ${isMe ? 'pill-accent' : ''}`}
+                style={{ padding: '6px 12px', fontSize: 13 }}
               >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    minWidth: 0,
-                    flex: 1
-                  }}
-                >
-                  <span
-                    className="font-mono"
-                    style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: 8,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: 13,
-                      fontWeight: 700,
-                      flexShrink: 0,
-                      backgroundColor: isTop
-                        ? 'var(--accent-primary)'
-                        : 'var(--bg-canvas)',
-                      color: isTop ? 'var(--accent-ink)' : 'var(--text-secondary)',
-                      border: '1px solid var(--border-subtle)'
-                    }}
-                  >
-                    #{index + 1}
-                  </span>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span
-                        style={{
-                          fontWeight: 700,
-                          fontSize: 15,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap'
-                        }}
-                      >
-                        {player.nickname}
-                      </span>
-                      {isMe && <span className="pill pill-accent">Bạn</span>}
-                    </div>
-                    <span
-                      style={{
-                        fontSize: 12,
-                        color: isTop ? 'var(--champagne)' : 'var(--text-muted)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4
-                      }}
-                    >
-                      {isTop ? (
-                        <Crown size={12} aria-hidden="true" />
-                      ) : player.sips === 0 ? (
-                        <Shield size={12} aria-hidden="true" />
-                      ) : null}
-                      <span>{title}</span>
-                    </span>
-                  </div>
-                </div>
-
-                <span
-                  className="font-mono"
-                  style={{
-                    fontWeight: 700,
-                    fontSize: 14,
-                    color: 'var(--champagne)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    flexShrink: 0
-                  }}
-                >
-                  <Beer size={14} aria-hidden="true" />
-                  <span>{player.sips} ngụm</span>
-                </span>
+                <AvatarIcon avatarId={player.avatarId} size={15} />
+                <span>{player.nickname}</span>
+                {player.isHost && (
+                  <Crown size={12} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
+                )}
               </div>
             );
           })}

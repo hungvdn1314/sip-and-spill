@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -8,6 +8,7 @@ import {
   Crown,
   Hand,
   Link2,
+  MoveHorizontal,
   Play,
   RefreshCw,
   ScrollText,
@@ -29,6 +30,8 @@ import type {
   RoomSnapshot
 } from '../../../../shared/types';
 import { PlayingCardSuitIcon } from '../PlayingCardVisual';
+import { sfx } from '../../lib/soundHaptics';
+import { useCardSwipe } from '../../lib/useCardSwipe';
 
 interface KingsCupViewProps {
   state: KingsCupState;
@@ -73,12 +76,38 @@ export function KingsCupView({
   onNextTurn
 }: KingsCupViewProps) {
   const [ruleInput, setRuleInput] = useState('');
+  const lastCardIdRef = useRef<string | null>(state.currentCard?.id ?? null);
+  const lastReflexKeyRef = useRef<string>('');
+  const tappedLocallyKeyRef = useRef<string | null>(null);
+
+  const currentCard = state.currentCard;
+
+  useEffect(() => {
+    const id = currentCard?.id ?? null;
+    if (id && id !== lastCardIdRef.current) {
+      sfx.cardFlip();
+    }
+    lastCardIdRef.current = id;
+  }, [currentCard?.id]);
+
+  useEffect(() => {
+    const key = state.reflexRound
+      ? `${state.reflexRound.stage}:${state.reflexRound.beat ?? ''}`
+      : '';
+    if (key && key !== lastReflexKeyRef.current) {
+      if (state.reflexRound?.stage === 'arming') {
+        sfx.tick();
+      } else if (state.reflexRound?.stage === 'go') {
+        sfx.go();
+      }
+    }
+    lastReflexKeyRef.current = key;
+  }, [state.reflexRound]);
 
   const turnPlayer = room.players.find((p) => p.id === state.turnPlayerId) ?? null;
   const isMyTurn = state.turnPlayerId === me.id;
   const canControlTurn = isMyTurn || isHost;
 
-  const currentCard = state.currentCard;
   const isRedSuit = currentCard?.suit === 'H' || currentCard?.suit === 'D';
   const suitColor = isRedSuit ? 'var(--suit-crimson)' : 'var(--card-ink)';
 
@@ -91,6 +120,10 @@ export function KingsCupView({
     : null;
 
   const reflex = state.reflexRound;
+  const reflexKey = reflex
+    ? `${state.round}:${state.drawnCount}:${currentCard?.id ?? '5'}`
+    : '';
+  const connectedCount = Math.max(1, room.players.filter((p) => p.connected).length);
   const myReflexIndex = reflex
     ? reflex.tappedOrder.findIndex((item) => item.playerId === me.id)
     : -1;
@@ -98,6 +131,23 @@ export function KingsCupView({
   const reflexLoser = reflex?.loserId
     ? room.players.find((p) => p.id === reflex.loserId) ?? null
     : null;
+
+  useEffect(() => {
+    if (!reflex || reflex.stage !== 'go') {
+      tappedLocallyKeyRef.current = null;
+    }
+  }, [reflex?.stage, reflexKey]);
+
+  const handleTapReflex = () => {
+    if (!reflex || reflex.stage !== 'go' || !reflex.active || hasTappedReflex) {
+      return;
+    }
+    if (tappedLocallyKeyRef.current === reflexKey) {
+      return;
+    }
+    tappedLocallyKeyRef.current = reflexKey;
+    onGameAction({ gameId: 'kings_cup', type: 'tap_reflex' });
+  };
 
   const isReflexBlockingResolve = Boolean(
     reflex &&
@@ -111,6 +161,18 @@ export function KingsCupView({
     !state.requiresTargetPick &&
     !state.requiresRuleInput &&
     !isReflexBlockingResolve;
+
+  const { cardRef, swipeHandlers } = useCardSwipe<HTMLElement>({
+    enabled: canControlTurn && Boolean(currentCard) && (canResolveTurn || canDrawCard),
+    tilt3d: true,
+    onSwipeNext: () => {
+      if (canResolveTurn) {
+        onGameAction({ gameId: 'kings_cup', type: 'resolve_turn' });
+      } else if (canDrawCard) {
+        onGameAction({ gameId: 'kings_cup', type: 'draw_card' });
+      }
+    }
+  });
 
   const isForbiddenWordCard = currentCard?.rank === 'J';
   const isCourtCard =
@@ -139,22 +201,230 @@ export function KingsCupView({
     setRuleInput('');
   };
 
+  // F1 Start Lights count: beat 3 -> 1 bulb, beat 2 -> 2 bulbs, beat 1 -> 3 bulbs
+  const f1LitCount =
+    reflex?.stage === 'arming' ? Math.min(3, Math.max(1, 4 - (reflex.beat ?? 3))) : 0;
+
+  if (reflex && currentCard && currentCard.rank === '5') {
+    const showFooter =
+      (canResolveTurn && canControlTurn && reflex.stage !== 'arming' && !(reflex.stage === 'go' && !hasTappedReflex)) ||
+      (!canControlTurn && reflex.stage === 'done');
+
+    return (
+      <section
+        className="reflex-focus-screen"
+        data-testid="reflex-focus-screen"
+        aria-label={`Lá bài ${currentCard.rank} ${SUIT_LABEL_VI[currentCard.suit]}`}
+      >
+        <div className="reflex-focus-header">
+          <div className="reflex-focus-title-group">
+            <span className="reflex-card-chip" style={{ color: suitColor }}>
+              <span>5</span>
+              <PlayingCardSuitIcon suit={currentCard.suit} size={14} />
+            </span>
+            <h2 className="font-display" style={{ fontSize: 18, fontWeight: 800 }}>
+              Bàn Tay Nhanh
+            </h2>
+          </div>
+
+          <span className="pill font-mono">
+            {reflex.tappedOrder.length}/{connectedCount} chạm
+          </span>
+        </div>
+
+        {reflex.stage === 'ready' &&
+          (canControlTurn ? (
+            <button
+              type="button"
+              data-testid="start-reflex-btn"
+              className="reflex-pad reflex-pad--ready"
+              onClick={() => onGameAction({ gameId: 'kings_cup', type: 'start_reflex' })}
+            >
+              <div className="f1-housing f1-housing--lg" aria-hidden="true">
+                {[1, 2, 3].map((slot) => (
+                  <div key={slot} className="f1-lamp" />
+                ))}
+              </div>
+              <span className="font-display reflex-pad-title">Bắt Đầu</span>
+              <span className="reflex-pad-sub">Đèn xanh thì chạm — chậm nhất uống!</span>
+              <span className="pill pill-accent">
+                <Play size={14} aria-hidden="true" />
+                <span>Chạm để chạy 3-2-1</span>
+              </span>
+            </button>
+          ) : (
+            <div className="reflex-pad reflex-pad--waiting">
+              <div className="f1-housing f1-housing--lg" aria-hidden="true">
+                {[1, 2, 3].map((slot) => (
+                  <div key={slot} className="f1-lamp" />
+                ))}
+              </div>
+              <span className="font-display reflex-pad-title">Sẵn Sàng</span>
+              <span className="reflex-pad-sub">Đèn xanh thì chạm — chậm nhất uống!</span>
+              <span className="pill">
+                Chờ {turnPlayer?.nickname ?? 'chủ lượt'} bấm...
+              </span>
+            </div>
+          ))}
+
+        {reflex.stage === 'arming' && (
+          <div
+            className="reflex-pad reflex-pad--arming"
+            data-testid="reflex-arming-banner"
+            data-lit={f1LitCount}
+          >
+            <div className="f1-housing f1-housing--lg" aria-hidden="true">
+              {[1, 2, 3].map((slot) => (
+                <div
+                  key={slot}
+                  className={`f1-lamp ${slot <= f1LitCount ? 'f1-lamp--red' : ''}`}
+                />
+              ))}
+            </div>
+            <span className="font-mono reflex-beat-num">{reflex.beat ?? 3}</span>
+            <span className="reflex-pad-sub">Chờ đèn xanh...</span>
+          </div>
+        )}
+
+        {reflex.stage === 'go' && reflex.active && !hasTappedReflex && (
+          <button
+            type="button"
+            data-testid="tap-reflex-btn"
+            className="reflex-pad reflex-pad--go"
+            onPointerDown={(e) => {
+              if (e.button !== 0 && e.pointerType === 'mouse') return;
+              handleTapReflex();
+            }}
+            onClick={handleTapReflex}
+          >
+            <div className="f1-housing f1-housing--lg f1-housing--go" aria-hidden="true">
+              {[1, 2, 3].map((slot) => (
+                <div key={slot} className="f1-lamp f1-lamp--green" />
+              ))}
+            </div>
+            <Hand size={52} aria-hidden="true" />
+            <span className="font-display reflex-go-title">CHẠM NGAY!</span>
+            <span className="reflex-go-sub">Chạm bất kỳ đâu</span>
+          </button>
+        )}
+
+        {reflex.stage === 'go' && reflex.active && hasTappedReflex && (
+          <div className="reflex-pad reflex-pad--tapped">
+            <div className="reflex-check-badge" aria-hidden="true">
+              <Check size={34} />
+            </div>
+            <span className="font-display reflex-pad-title">Hạng #{myReflexIndex + 1}</span>
+            <span className="reflex-pad-sub">An toàn! Chờ người cuối...</span>
+            {reflex.tappedOrder.length > 0 && (
+              <div className="reflex-ranks-wrap">
+                {reflex.tappedOrder.map((entry, idx) => (
+                  <span key={entry.playerId} className="pill">
+                    #{idx + 1} {entry.nickname}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {reflex.stage === 'done' && (
+          <div className="reflex-pad reflex-pad--done">
+            {reflexLoser ? (
+              <>
+                <span className="pill pill-danger">Chậm nhất</span>
+                <span className="font-display reflex-loser-name">{reflexLoser.nickname}</span>
+                <span className="reflex-pad-sub">Uống 1 ngụm!</span>
+              </>
+            ) : (
+              <span className="font-display reflex-pad-title">Xong lượt!</span>
+            )}
+
+            {reflex.tappedOrder.length > 0 && (
+              <div className="reflex-ranks-wrap">
+                {reflex.tappedOrder.map((entry, idx) => {
+                  const isLoser = entry.playerId === reflex.loserId;
+                  return (
+                    <span
+                      key={entry.playerId}
+                      className={`pill ${isLoser ? 'pill-danger' : ''}`}
+                    >
+                      #{idx + 1} {entry.nickname}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {showFooter && (
+          <div className="reflex-focus-footer">
+            {canResolveTurn && canControlTurn && reflex.stage === 'ready' && (
+              <button
+                type="button"
+                data-testid="resolve-turn-btn"
+                className="btn btn-ghost btn-block"
+                style={{ minHeight: 44, fontSize: 13 }}
+                onClick={() => onGameAction({ gameId: 'kings_cup', type: 'resolve_turn' })}
+              >
+                <SkipForward size={15} aria-hidden="true" />
+                <span>Qua lượt</span>
+              </button>
+            )}
+
+            {canResolveTurn && canControlTurn && reflex.stage !== 'ready' && (
+              <>
+                {state.gameOverReason === 'deck_empty' && (
+                  <button
+                    type="button"
+                    data-testid="reshuffle-deck-btn"
+                    className="btn btn-primary btn-block"
+                    style={{ minHeight: 48 }}
+                    onClick={() => onGameAction({ gameId: 'kings_cup', type: 'reshuffle_deck' })}
+                  >
+                    <RefreshCw size={18} aria-hidden="true" />
+                    <span>Xáo Lại Bộ 52 Lá</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  data-testid="resolve-turn-btn"
+                  className={`btn ${state.gameOverReason === 'deck_empty' ? 'btn-secondary' : 'btn-primary'} btn-block`}
+                  style={{ minHeight: 48 }}
+                  onClick={() => onGameAction({ gameId: 'kings_cup', type: 'resolve_turn' })}
+                >
+                  <ArrowRight size={18} aria-hidden="true" />
+                  <span>
+                    {state.gameOverReason === 'deck_empty'
+                      ? 'Xem Tổng Kết'
+                      : reflex.stage === 'go'
+                        ? 'Chốt Lượt Sớm'
+                        : 'Qua Lượt Tiếp Theo'}
+                  </span>
+                </button>
+              </>
+            )}
+
+            {!canControlTurn && reflex.stage === 'done' && (
+              <p className="text-secondary" style={{ textAlign: 'center', fontSize: 13 }}>
+                Chờ {turnPlayer?.nickname ?? 'chủ lượt'} qua lượt...
+              </p>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  }
+
   return (
     <section
       className="stack-md"
       style={{ width: '100%', minWidth: 0 }}
       aria-label="Bài Hoàng Đế"
     >
-      {/* Turn & Ly Vua Status Banner */}
-      <div
-        className="card stack-sm"
-        style={{
-          borderColor: isMyTurn ? 'var(--accent-border)' : 'var(--border-subtle)',
-          background: isMyTurn
-            ? 'radial-gradient(circle at 0% 0%, var(--accent-subtle), transparent 60%), var(--bg-surface)'
-            : undefined
-        }}
-      >
+      {/* Compact Turn & Ly Vua Status Header */}
+      <div className="stack-sm" style={{ padding: '2px 2px 0' }}>
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
             <Crown
@@ -192,27 +462,22 @@ export function KingsCupView({
         <div
           className="row-between"
           style={{
-            paddingTop: 10,
-            borderTop: '1px solid var(--border-subtle)',
             flexWrap: 'wrap',
             gap: 8
           }}
         >
           <span
             style={{
-              fontSize: 13,
+              fontSize: 12,
               fontWeight: 700,
               color: 'var(--text-secondary)',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 6
+              gap: 5
             }}
           >
-            <Beer size={15} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
-            <span>Ly Vua:</span>
-            <span className="font-mono" style={{ color: 'var(--text-primary)' }}>
-              {state.kingsCupCount}/4
-            </span>
+            <Beer size={14} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
+            <span>Ly Vua {state.kingsCupCount}/4</span>
           </span>
 
           <div
@@ -239,28 +504,31 @@ export function KingsCupView({
         </div>
       </div>
 
-      {/* Buddy Pair Banner */}
-      {state.buddyPair && (
+      {/* Single Merged Wrapped Rules & Buddy Strip (no duplicate banner) */}
+      {(state.customRules.length > 0 || buddyPlayers) && (
         <div
-          className="card-elevated"
-          style={{
-            padding: '10px 14px',
-            borderColor: 'rgba(56, 189, 248, 0.42)',
-            backgroundColor: 'rgba(56, 189, 248, 0.1)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10
-          }}
+          className="row-wrap"
+          aria-label="Nhắc nhanh luật bàn nhậu"
+          data-testid="active-rules-strip"
         >
-          <Link2 size={17} style={{ color: 'var(--status-info)', flexShrink: 0 }} aria-hidden="true" />
-          <div style={{ fontSize: 13, color: 'var(--text-primary)', minWidth: 0, overflowWrap: 'anywhere' }}>
-            <strong style={{ color: 'var(--status-info-text)' }}>Đồng minh: </strong>
-            <span>
-              {buddyPlayers?.[0]?.nickname ?? 'Người chơi 1'} &amp;{' '}
-              {buddyPlayers?.[1]?.nickname ?? 'Người chơi 2'}
+          {buddyPlayers && (
+            <span className="pill pill-info">
+              <Link2 size={13} aria-hidden="true" />
+              <span>
+                Đồng minh: {buddyPlayers[0]?.nickname ?? 'A'} &amp; {buddyPlayers[1]?.nickname ?? 'B'}
+              </span>
             </span>
-            <span style={{ color: 'var(--text-secondary)' }}> (+1 ngụm cùng chia)</span>
-          </div>
+          )}
+          {state.customRules.map((rule) => (
+            <span
+              key={rule.id}
+              className={`pill ${rule.kind === 'forbidden_word' ? 'pill-danger' : 'pill-accent'}`}
+              style={{ whiteSpace: 'normal' }}
+            >
+              <Ban size={12} aria-hidden="true" />
+              <span>{rule.text}</span>
+            </span>
+          ))}
         </div>
       )}
 
@@ -268,161 +536,188 @@ export function KingsCupView({
         {/* Column 1: Card Face / Card Back + Turn Actions */}
         <div className="stack-md" style={{ minWidth: 0 }}>
           {currentCard ? (
-            <article
-              key={currentCard.id}
-              className="playing-card-face playing-card-deal"
-              aria-label={`Lá bài ${currentCard.rank} ${SUIT_LABEL_VI[currentCard.suit]}`}
-            >
-              {/* Subtle Center Watermark Suit */}
-              <div className="playing-card-watermark" style={{ color: suitColor }}>
-                <PlayingCardSuitIcon suit={currentCard.suit} size={132} />
-              </div>
-
-              {/* Top-Left Corner Suit Index & Drawer Pill */}
-              <div className="row-between" style={{ alignItems: 'flex-start' }}>
-                <div className="playing-card-index" style={{ color: suitColor }}>
-                  <span className="playing-card-rank">{currentCard.rank}</span>
-                  <PlayingCardSuitIcon suit={currentCard.suit} size={19} />
-                </div>
-
-                <span
-                  style={{
-                    position: 'relative',
-                    zIndex: 1,
-                    padding: '5px 11px',
-                    borderRadius: 'var(--radius-pill)',
-                    backgroundColor: 'rgba(24, 21, 19, 0.08)',
-                    border: '1px solid rgba(24, 21, 19, 0.14)',
-                    color: 'var(--card-ink)',
-                    fontSize: 12,
-                    fontWeight: 700,
-                    maxWidth: '72%',
-                    overflowWrap: 'anywhere',
-                    textAlign: 'right'
-                  }}
-                >
-                  {currentCard.drawnByNickname} vừa rút
-                </span>
-              </div>
-
-              {/* Center Emblem + Editorial Rule Title */}
-              <div
-                style={{
-                  position: 'relative',
-                  zIndex: 1,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  textAlign: 'center',
-                  gap: 10,
-                  padding: '8px 6px'
-                }}
+            <div className={`card-stack-wrap ${state.deckRemaining > 1 ? 'card-stack-wrap--deck' : ''}`}>
+              <article
+                key={currentCard.id}
+                ref={cardRef}
+                {...swipeHandlers}
+                className="playing-card-face playing-card-flip-in swipe-card"
+                aria-label={`Lá bài ${currentCard.rank} ${SUIT_LABEL_VI[currentCard.suit]}`}
               >
-                <div
-                  className="playing-card-emblem"
-                  style={{
-                    backgroundColor: isRedSuit
-                      ? 'rgba(198, 40, 40, 0.1)'
-                      : 'rgba(24, 21, 19, 0.07)',
-                    border: isRedSuit
-                      ? '1px solid rgba(198, 40, 40, 0.25)'
-                      : '1px solid rgba(24, 21, 19, 0.14)',
-                    color: suitColor,
-                    gap: 4
-                  }}
-                >
-                  {isCourtCard && <Crown size={18} aria-hidden="true" />}
-                  <PlayingCardSuitIcon suit={currentCard.suit} size={isCourtCard ? 24 : 36} />
+                <div className="foil-sheen foil-sheen--sweep" aria-hidden="true" />
+
+                {/* Subtle Center Watermark Suit */}
+                <div className="playing-card-watermark" style={{ color: suitColor }}>
+                  <PlayingCardSuitIcon suit={currentCard.suit} size={138} />
                 </div>
 
-                <h2
-                  className="font-display"
-                  style={{
-                    fontSize: 25,
-                    fontWeight: 800,
-                    color: 'var(--card-ink)',
-                    lineHeight: 1.18
-                  }}
-                >
-                  {currentCard.ruleTitle}
-                </h2>
+                {/* Top-Left Corner Suit Index & Drawer Pill */}
+                <div className="row-between" style={{ alignItems: 'flex-start' }}>
+                  <div className="playing-card-index" style={{ color: suitColor }}>
+                    <span className="playing-card-rank">{currentCard.rank}</span>
+                    <PlayingCardSuitIcon suit={currentCard.suit} size={19} />
+                  </div>
 
-                <p
-                  style={{
-                    fontSize: 15,
-                    lineHeight: 1.55,
-                    color: 'rgba(24, 21, 19, 0.88)',
-                    maxWidth: '42ch',
-                    overflowWrap: 'anywhere'
-                  }}
-                >
-                  {currentCard.ruleDescription}
-                </p>
-              </div>
+                  <span
+                    style={{
+                      position: 'relative',
+                      zIndex: 1,
+                      padding: '5px 11px',
+                      borderRadius: 'var(--radius-pill)',
+                      backgroundColor: 'rgba(24, 21, 19, 0.08)',
+                      border: '1px solid rgba(24, 21, 19, 0.14)',
+                      color: 'var(--card-ink)',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      maxWidth: '72%',
+                      overflowWrap: 'anywhere',
+                      textAlign: 'right'
+                    }}
+                  >
+                    {currentCard.drawnByNickname} vừa rút
+                  </span>
+                </div>
 
-              {/* 4th King Alert inside Card */}
-              {Boolean(state.fourthKingTriggered && currentCard.rank === 'K') && (
+                {/* Clean Center Suit Glyph + Editorial Rule Title */}
                 <div
                   style={{
                     position: 'relative',
                     zIndex: 1,
-                    padding: '10px 12px',
-                    borderRadius: 'var(--radius-input)',
-                    backgroundColor: 'rgba(198, 40, 40, 0.12)',
-                    border: '1px solid rgba(198, 40, 40, 0.42)',
-                    color: '#8E1E13',
-                    fontSize: 13,
-                    fontWeight: 700,
                     display: 'flex',
+                    flexDirection: 'column',
                     alignItems: 'center',
-                    gap: 8
+                    textAlign: 'center',
+                    gap: 8,
+                    padding: '6px'
                   }}
                 >
-                  <AlertTriangle size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
-                  <span>
-                    Lá K thứ 4 đã lộ diện! Người rút uống +3 ngụm Ly Vua và cả bàn vẫn tiếp tục rút cho tới hết 52 lá!
-                  </span>
-                </div>
-              )}
+                  <div
+                    style={{
+                      color: suitColor,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6
+                    }}
+                  >
+                    {isCourtCard && <Crown size={22} aria-hidden="true" />}
+                    <PlayingCardSuitIcon suit={currentCard.suit} size={isCourtCard ? 30 : 40} />
+                  </div>
 
-              {state.gameOverReason === 'deck_empty' && (
+                  <h2
+                    className="font-display"
+                    style={{
+                      fontSize: 25,
+                      fontWeight: 800,
+                      color: 'var(--card-ink)',
+                      lineHeight: 1.18
+                    }}
+                  >
+                    {currentCard.ruleTitle}
+                  </h2>
+
+                  <p
+                    style={{
+                      fontSize: 15,
+                      lineHeight: 1.55,
+                      color: 'rgba(24, 21, 19, 0.88)',
+                      maxWidth: '42ch',
+                      overflowWrap: 'anywhere'
+                    }}
+                  >
+                    {currentCard.ruleDescription}
+                  </p>
+                </div>
+
+                {/* 4th King Alert inside Card */}
+                {Boolean(state.fourthKingTriggered && currentCard.rank === 'K') && (
+                  <div
+                    style={{
+                      position: 'relative',
+                      zIndex: 1,
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-input)',
+                      backgroundColor: 'rgba(198, 40, 40, 0.12)',
+                      border: '1px solid rgba(198, 40, 40, 0.42)',
+                      color: '#8E1E13',
+                      fontSize: 13,
+                      fontWeight: 700,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8
+                    }}
+                  >
+                    <AlertTriangle size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
+                    <span>
+                      Lá K thứ 4 đã lộ diện! Ly Vua bùng nổ và cả bàn vẫn tiếp tục rút cho tới hết 52 lá!
+                    </span>
+                  </div>
+                )}
+
+                {state.gameOverReason === 'deck_empty' && (
+                  <div
+                    style={{
+                      position: 'relative',
+                      zIndex: 1,
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-input)',
+                      backgroundColor: 'rgba(224, 69, 34, 0.14)',
+                      border: '1px solid rgba(224, 69, 34, 0.42)',
+                      color: '#7C220F',
+                      fontSize: 13,
+                      fontWeight: 700,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8
+                    }}
+                  >
+                    <Sparkles size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
+                    <span>Lá cuối cùng của bộ 52 lá! Chốt lượt để xem tổng kết hoặc xáo bài chơi tiếp.</span>
+                  </div>
+                )}
+
+                {/* Bottom Row: Swipe Cue + Mirrored Corner Index */}
                 <div
                   style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
                     position: 'relative',
-                    zIndex: 1,
-                    padding: '10px 12px',
-                    borderRadius: 'var(--radius-input)',
-                    backgroundColor: 'rgba(224, 69, 34, 0.14)',
-                    border: '1px solid rgba(224, 69, 34, 0.42)',
-                    color: '#7C220F',
-                    fontSize: 13,
-                    fontWeight: 700,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8
+                    zIndex: 1
                   }}
                 >
-                  <Sparkles size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
-                  <span>Lá cuối cùng của bộ 52 lá! Chốt lượt để xem tổng kết hoặc xáo bài chơi tiếp.</span>
-                </div>
-              )}
-
-              {/* Bottom-Right Mirrored Corner Index */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <div
-                  className="playing-card-index"
-                  style={{
-                    color: suitColor,
-                    transform: 'rotate(180deg)'
-                  }}
-                >
-                  <span className="playing-card-rank" style={{ fontSize: 24 }}>
-                    {currentCard.rank}
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: 'rgba(24, 21, 19, 0.52)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4
+                    }}
+                  >
+                    {canControlTurn && (canResolveTurn || canDrawCard) ? (
+                      <>
+                        <MoveHorizontal size={13} aria-hidden="true" />
+                        <span>Vuốt ngang để qua lượt</span>
+                      </>
+                    ) : null}
                   </span>
-                  <PlayingCardSuitIcon suit={currentCard.suit} size={16} />
+
+                  <div
+                    className="playing-card-index"
+                    style={{
+                      color: suitColor,
+                      transform: 'rotate(180deg)'
+                    }}
+                  >
+                    <span className="playing-card-rank" style={{ fontSize: 24 }}>
+                      {currentCard.rank}
+                    </span>
+                    <PlayingCardSuitIcon suit={currentCard.suit} size={16} />
+                  </div>
                 </div>
-              </div>
-            </article>
+              </article>
+            </div>
           ) : (
             /* Ornate Midnight Velvet Card Back when waiting to draw */
             <div className="playing-card-back">
@@ -491,7 +786,7 @@ export function KingsCupView({
                 <Users size={17} style={{ color: 'var(--accent-text)', flexShrink: 0 }} aria-hidden="true" />
                 <h3 className="font-display" style={{ fontSize: 16, fontWeight: 700 }}>
                   {currentCard?.rank === '2'
-                    ? 'Chọn 1 bạn nhậu uống +2 ngụm'
+                    ? 'Chọn 1 bạn nhậu nhận kèo uống'
                     : 'Chọn 1 đồng minh cùng nâng ly'}
                 </h3>
               </div>
@@ -649,177 +944,6 @@ export function KingsCupView({
                 <p className="text-secondary" style={{ fontSize: 14 }}>
                   Đang chờ {turnPlayer?.nickname ?? 'người rút'} nhập luật mới...
                 </p>
-              )}
-            </div>
-          )}
-
-          {/* Sub-action 3: Reflex Round (5) */}
-          {reflex && (
-            <div
-              className="card stack-sm"
-              style={{
-                borderColor: reflex.active ? 'var(--accent-border)' : 'var(--border-subtle)'
-              }}
-            >
-              <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
-                <span
-                  className="font-display"
-                  style={{
-                    fontWeight: 700,
-                    fontSize: 16,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6
-                  }}
-                >
-                  <Hand size={17} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
-                  <span>Bàn Tay Nhanh (Phản Xạ Cả Bàn)</span>
-                </span>
-                <span className="pill font-mono">
-                  {reflex.tappedOrder.length} đã chạm
-                </span>
-              </div>
-
-              {reflex.stage === 'ready' && (
-                canControlTurn ? (
-                  <button
-                    type="button"
-                    data-testid="start-reflex-btn"
-                    className="btn btn-primary btn-block"
-                    style={{ minHeight: 52, minWidth: 44, width: '100%', fontSize: 16 }}
-                    onClick={() => onGameAction({ gameId: 'kings_cup', type: 'start_reflex' })}
-                  >
-                    <Play size={19} aria-hidden="true" />
-                    <span>Bắt Đầu Phản Xạ (3-2-1)</span>
-                  </button>
-                ) : (
-                  <div
-                    className="card-elevated"
-                    style={{
-                      padding: '12px 14px',
-                      textAlign: 'center',
-                      fontSize: 14,
-                      fontWeight: 600,
-                      color: 'var(--text-secondary)'
-                    }}
-                  >
-                    Cầm sẵn máy lên! Chờ {turnPlayer?.nickname ?? 'người rút'} bấm Bắt Đầu...
-                  </div>
-                )
-              )}
-
-              {reflex.stage === 'arming' && (
-                <div
-                  className="card-elevated"
-                  data-testid="reflex-arming-banner"
-                  style={{
-                    padding: '18px 14px',
-                    textAlign: 'center',
-                    borderColor: 'var(--accent-border)',
-                    backgroundColor: 'var(--accent-subtle)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: 6
-                  }}
-                >
-                  <span
-                    className="font-display"
-                    style={{
-                      fontSize: 42,
-                      fontWeight: 800,
-                      lineHeight: 1,
-                      color: 'var(--accent-text)'
-                    }}
-                  >
-                    {reflex.beat ?? 3}
-                  </span>
-                  <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
-                    Chuẩn bị... Sẵn sàng chạm ngay khi nút hiện!
-                  </span>
-                </div>
-              )}
-
-              {reflex.stage === 'go' && reflex.active && !hasTappedReflex && (
-                <button
-                  type="button"
-                  data-testid="tap-reflex-btn"
-                  className="btn btn-primary btn-block"
-                  style={{ minHeight: 56, minWidth: 44, width: '100%', fontSize: 17 }}
-                  onClick={() => onGameAction({ gameId: 'kings_cup', type: 'tap_reflex' })}
-                >
-                  <Hand size={20} aria-hidden="true" />
-                  <span>CHẠM NGAY!</span>
-                </button>
-              )}
-
-              {reflex.stage === 'go' && reflex.active && hasTappedReflex && (
-                <div
-                  className="card-elevated"
-                  style={{
-                    padding: '10px 12px',
-                    borderColor: 'rgba(34, 197, 94, 0.45)',
-                    backgroundColor: 'rgba(34, 197, 94, 0.12)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    fontSize: 14,
-                    fontWeight: 600,
-                    color: 'var(--status-success-text)'
-                  }}
-                >
-                  <Check size={16} aria-hidden="true" />
-                  <span>Bạn đã chạm hạng #{myReflexIndex + 1}! Đang chờ mọi người...</span>
-                </div>
-              )}
-
-              {reflex.stage === 'done' && reflexLoser && (
-                <div
-                  className="card-elevated"
-                  style={{
-                    padding: '10px 12px',
-                    borderColor: 'rgba(239, 68, 68, 0.45)',
-                    backgroundColor: 'rgba(239, 68, 68, 0.14)',
-                    color: 'var(--status-danger-text)',
-                    fontSize: 14,
-                    fontWeight: 700
-                  }}
-                >
-                  Chậm nhất: {reflexLoser.nickname} (+1 ngụm)!
-                </div>
-              )}
-
-              {reflex.stage === 'done' && !reflexLoser && (
-                <div className="text-secondary" style={{ fontSize: 13 }}>
-                  Vòng phản xạ đã hoàn tất!
-                </div>
-              )}
-
-              {reflex.tappedOrder.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {reflex.tappedOrder.map((entry, idx) => (
-                    <span
-                      key={entry.playerId}
-                      className="pill"
-                      style={{
-                        fontSize: 12,
-                        maxWidth: '100%',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        borderColor:
-                          entry.playerId === reflex.loserId
-                            ? 'var(--status-danger)'
-                            : 'var(--border-subtle)',
-                        color:
-                          entry.playerId === reflex.loserId
-                            ? 'var(--status-danger-text)'
-                            : 'var(--text-secondary)'
-                      }}
-                    >
-                      #{idx + 1} {entry.nickname}
-                    </span>
-                  ))}
-                </div>
               )}
             </div>
           )}
@@ -993,7 +1117,7 @@ export function KingsCupView({
               </p>
               <div className="row-wrap" style={{ gap: 6 }}>
                 <span className="pill">A Thác đổ</span>
-                <span className="pill">5 Phản xạ</span>
+                <span className="pill">5 Bàn tay nhanh</span>
                 <span className="pill">9 Nối chữ</span>
                 <span className="pill pill-champagne">4 K nổ Ly Vua</span>
               </div>

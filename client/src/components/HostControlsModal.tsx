@@ -22,6 +22,7 @@ interface HostControlsModalProps {
   onReplayGame: () => void;
   onEndToLobby: () => void;
   onSwitchGame: (gameId: GameId) => void;
+  onSpinPicker: () => void;
   onOpenPlayers: () => void;
   onLeaveRoom: () => void;
 }
@@ -35,6 +36,7 @@ export function HostControlsModal({
   onReplayGame,
   onEndToLobby,
   onSwitchGame,
+  onSpinPicker,
   onOpenPlayers,
   onLeaveRoom
 }: HostControlsModalProps) {
@@ -194,10 +196,23 @@ export function HostControlsModal({
             </div>
             <p className="text-secondary" style={{ fontSize: 13 }}>
               Chủ bàn điều khiển việc đổi trò chơi, bỏ qua lượt hoặc kết thúc ván. Bạn có thể
-              hô 1-2-3 Zô, nhắn bàn hoặc mời thêm bạn bất cứ lúc nào.
+              hô 1-2-3 Zô hoặc mời thêm bạn bất cứ lúc nào.
             </p>
           </div>
         )}
+
+        <button
+          type="button"
+          className="btn btn-secondary btn-block"
+          onClick={() => {
+            onClose();
+            onSpinPicker();
+          }}
+          data-testid="host-spin-picker-btn"
+        >
+          <Dices size={17} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
+          <span>Quay Chọn Ngẫu Nhiên Cả Bàn</span>
+        </button>
 
         <button
           type="button"

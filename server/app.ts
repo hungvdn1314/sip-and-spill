@@ -285,16 +285,24 @@ export function createApp(roomStore: RoomStore): Express {
       const sinceRaw = typeof req.query.since === 'string' ? Number(req.query.since) : NaN;
       const lastCheersId =
         typeof req.query.lastCheersId === 'string' ? req.query.lastCheersId : '';
+      const lastReactionId =
+        typeof req.query.lastReactionId === 'string' ? req.query.lastReactionId : '';
+      const lastPickerId =
+        typeof req.query.lastPickerId === 'string' ? req.query.lastPickerId : '';
 
       if (
         Number.isFinite(sinceRaw) &&
         sinceRaw === polled.room.stateVersion &&
-        (!polled.latestCheers || polled.latestCheers.id === lastCheersId)
+        (!polled.latestCheers || polled.latestCheers.id === lastCheersId) &&
+        (!polled.latestReaction || polled.latestReaction.id === lastReactionId) &&
+        (!polled.latestPicker || polled.latestPicker.id === lastPickerId)
       ) {
         res.status(200).json({
           unchanged: true,
           stateVersion: polled.room.stateVersion,
-          latestCheers: polled.latestCheers
+          latestCheers: polled.latestCheers,
+          latestReaction: polled.latestReaction,
+          latestPicker: polled.latestPicker
         });
         return;
       }
@@ -302,7 +310,9 @@ export function createApp(roomStore: RoomStore): Express {
       res.status(200).json({
         unchanged: false,
         room: polled.room,
-        latestCheers: polled.latestCheers
+        latestCheers: polled.latestCheers,
+        latestReaction: polled.latestReaction,
+        latestPicker: polled.latestPicker
       });
     })
   );
@@ -414,6 +424,46 @@ export function createApp(roomStore: RoomStore): Express {
           };
         }
 
+        if (msg.type === 'party:react') {
+          const result = roomStore.partyReact(rawCode, playerId, msg.kind);
+          if (!result.ok) {
+            return {
+              shouldPersist: presence.changed,
+              result: {
+                status: result.code === 'RATE_LIMITED' ? 429 : 400,
+                body: { code: result.code, message: result.message }
+              }
+            };
+          }
+          return {
+            shouldPersist: true,
+            result: {
+              status: 200,
+              body: { ok: true, room: result.room, reaction: result.reaction }
+            }
+          };
+        }
+
+        if (msg.type === 'party:spin_picker') {
+          const result = roomStore.partySpinPicker(rawCode, playerId, msg.reason, msg.power);
+          if (!result.ok) {
+            return {
+              shouldPersist: presence.changed,
+              result: {
+                status: 400,
+                body: { code: result.code, message: result.message }
+              }
+            };
+          }
+          return {
+            shouldPersist: true,
+            result: {
+              status: 200,
+              body: { ok: true, room: result.room, picker: result.picker }
+            }
+          };
+        }
+
         let result:
           | { ok: true; room: unknown; changed?: boolean }
           | { ok: false; code: string; message: string };
@@ -427,6 +477,18 @@ export function createApp(roomStore: RoomStore): Express {
             break;
           case 'party:add_sip':
             result = roomStore.partyAddSip(rawCode, playerId, msg.delta);
+            break;
+          case 'party:set_non_alcoholic':
+            result = roomStore.partySetNonAlcoholic(rawCode, playerId, msg.nonAlcoholic);
+            break;
+          case 'party:submit_joke':
+            result = roomStore.partySubmitInsideJoke(
+              rawCode,
+              playerId,
+              msg.targetGame,
+              msg.text,
+              msg.todMode
+            );
             break;
           case 'host:start_game':
             result = roomStore.hostStartGame(rawCode, playerId, msg.gameId, msg.options);

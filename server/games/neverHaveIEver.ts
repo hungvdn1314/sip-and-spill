@@ -13,6 +13,15 @@ import type {
 function drawNextNhiePrompt(
   privateState: PrivateGameState
 ): { id: string; text: string; isCustom: boolean } {
+  const customPool = privateState.insideJokePool?.never_have_i_ever;
+  if (customPool && customPool.length > 0) {
+    const joke = customPool.shift()!;
+    return {
+      id: joke.id,
+      text: joke.text,
+      isCustom: true
+    };
+  }
   if (privateState.nhieDeckQueue.length === 0) {
     privateState.nhieDeckQueue = shuffleArray(NEVER_HAVE_I_EVER_DECK);
   }
@@ -155,4 +164,5 @@ export function advanceNeverHaveIEverTurn(
   state.turnPlayerId = ctx.getNextTurnPlayerId(room.players, state.turnPlayerId);
   state.currentPrompt = drawNextNhiePrompt(privateState);
   state.responsesByPlayerId = {};
+  ctx.recordStat?.('round_played');
 }

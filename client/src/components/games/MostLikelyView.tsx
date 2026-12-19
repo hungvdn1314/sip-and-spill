@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, Check, Crown, Eye, Pencil, SkipForward, Users } from 'lucide-react';
 import { MAX_CUSTOM_PROMPT_LENGTH } from '../../../../shared/constants';
 import { formatMostLikelyPrompt } from '../../../../shared/formatting';
 import type { GameAction, MostLikelyState, Player, RoomSnapshot } from '../../../../shared/types';
+import { sfx } from '../../lib/soundHaptics';
 
 interface MostLikelyViewProps {
   state: MostLikelyState;
@@ -23,10 +24,12 @@ export function MostLikelyView({
 }: MostLikelyViewProps) {
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [customText, setCustomText] = useState('');
+  const [barsReady, setBarsReady] = useState(false);
   const [localChoice, setLocalChoice] = useState<{
     promptKey: string;
     targetId: string;
   } | null>(null);
+  const prevRevealedRef = useRef(state.revealed);
 
   const promptKey = `${state.round}:${state.currentPrompt.id}`;
   const turnPlayer = room.players.find((p) => p.id === state.turnPlayerId) ?? null;
@@ -39,9 +42,19 @@ export function MostLikelyView({
   const customPreviewText = customText.trim() ? formatMostLikelyPrompt(customText) : '';
 
   useEffect(() => {
+    if (state.revealed && !prevRevealedRef.current) {
+      sfx.reveal();
+    }
+    prevRevealedRef.current = state.revealed;
     if (state.revealed) {
       setShowCustomForm(false);
+      setBarsReady(false);
+      const raf = window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => setBarsReady(true));
+      });
+      return () => window.cancelAnimationFrame(raf);
     }
+    setBarsReady(false);
   }, [state.revealed, promptKey]);
 
   const handleCastVote = (targetPlayerId: string) => {
@@ -71,8 +84,8 @@ export function MostLikelyView({
     setShowCustomForm(false);
   };
 
-  // Compute tally from revealedVotes if revealed
   const tallyByTarget = new Map<string, Player[]>();
+  let totalVotesCount = 0;
   if (state.revealed && state.revealedVotes) {
     for (const [voterId, targetId] of Object.entries(state.revealedVotes)) {
       const voter = room.players.find((p) => p.id === voterId);
@@ -80,6 +93,7 @@ export function MostLikelyView({
       const list = tallyByTarget.get(targetId) ?? [];
       list.push(voter);
       tallyByTarget.set(targetId, list);
+      totalVotesCount += 1;
     }
   }
 
@@ -89,52 +103,38 @@ export function MostLikelyView({
       style={{ width: '100%', minWidth: 0 }}
       aria-label="Ai Là Người"
     >
-      {/* Round & Lead Header */}
-      <div
-        className="card row-between"
-        style={{
-          flexWrap: 'wrap',
-          gap: 8,
-          borderColor: isMyTurn ? 'var(--accent-border)' : 'var(--border-subtle)'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <Users size={17} style={{ color: 'var(--champagne)', flexShrink: 0 }} aria-hidden="true" />
-          <span className="font-display" style={{ fontWeight: 700, fontSize: 15 }}>
-            {isMyTurn
-              ? 'Bạn cầm trịch lượt này'
-              : `Cầm trịch: ${turnPlayer?.nickname ?? 'Bạn chơi'}`}
-          </span>
-        </div>
-
-        <span className="pill font-mono">Vòng {state.round}</span>
-      </div>
-
-      {/* Prompt Card */}
+      {/* De-nested Prompt Card with Inline Turn Meta */}
       <div className="card stack-sm">
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <span className={`pill ${state.currentPrompt.isCustom ? 'pill-info' : 'pill-accent'}`}>
-            {state.currentPrompt.isCustom ? 'Câu Tự Chế' : 'Bình Chọn Cả Bàn'}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: 'var(--text-secondary)' }}>
+            <Users size={15} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
+            <span>
+              {isMyTurn ? 'Bạn cầm trịch' : `Cầm trịch: ${turnPlayer?.nickname ?? 'Bạn chơi'}`} · Vòng {state.round}
+            </span>
           </span>
-          <span className="pill font-mono">
-            Đã vote: {state.votedPlayerIds.length}/{room.players.length}
-          </span>
+          <div className="row-wrap" style={{ gap: 6 }}>
+            <span className={`pill ${state.currentPrompt.isCustom ? 'pill-info' : 'pill-accent'}`}>
+              {state.currentPrompt.isCustom ? 'Câu Tự Chế' : 'Bình Chọn'}
+            </span>
+            <span className="pill font-mono">
+              Đã vote: {state.votedPlayerIds.length}/{room.players.length}
+            </span>
+          </div>
         </div>
 
-        <div className="card-elevated" style={{ padding: 18 }}>
-          <h2
-            className="font-display"
-            style={{
-              fontSize: 20,
-              fontWeight: 800,
-              lineHeight: 1.38,
-              color: 'var(--text-primary)',
-              overflowWrap: 'anywhere'
-            }}
-          >
-            {state.currentPrompt.text}
-          </h2>
-        </div>
+        <h2
+          className="font-display"
+          style={{
+            fontSize: 22,
+            fontWeight: 800,
+            lineHeight: 1.38,
+            color: 'var(--text-primary)',
+            overflowWrap: 'anywhere',
+            padding: '6px 0'
+          }}
+        >
+          {state.currentPrompt.text}
+        </h2>
 
         {!state.revealed && canControlTurn && (
           <div className="stack-sm">
@@ -142,7 +142,7 @@ export function MostLikelyView({
               type="button"
               className="btn btn-ghost"
               style={{
-                minHeight: 44,
+                minHeight: 46,
                 minWidth: 44,
                 alignSelf: 'flex-start',
                 padding: '6px 10px',
@@ -200,125 +200,118 @@ export function MostLikelyView({
         )}
       </div>
 
-      {/* Voting Grid */}
-      <div className="card stack-sm">
-        <h3 className="font-display" style={{ fontSize: 15, fontWeight: 700 }}>
-          {state.revealed ? 'Kết quả bình chọn' : 'Chọn 1 thành viên trên bàn'}
-        </h3>
+      {/* Voting Grid or Style B Winner Spotlight Results */}
+      {!state.revealed ? (
+        <div className="card stack-sm">
+          <h3 className="font-display" style={{ fontSize: 15, fontWeight: 700 }}>
+            Chọn 1 thành viên trên bàn
+          </h3>
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-            gap: 8
-          }}
-        >
-          {room.players.map((player) => {
-            const isSelected = !state.revealed && mySelectedTargetId === player.id;
-            const isWinner = state.revealed && state.winnerIds.includes(player.id);
-            const votersForThisPlayer = tallyByTarget.get(player.id) ?? [];
-            const playerHasVoted = state.votedPlayerIds.includes(player.id);
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+              gap: 8
+            }}
+          >
+            {room.players.map((player) => {
+              const isSelected = mySelectedTargetId === player.id;
+              const playerHasVoted = state.votedPlayerIds.includes(player.id);
 
-            return (
-              <button
-                key={player.id}
-                type="button"
-                disabled={state.revealed}
-                onClick={() => handleCastVote(player.id)}
-                className="btn"
-                style={{
-                  minHeight: 52,
-                  minWidth: 44,
-                  width: '100%',
-                  padding: '10px 12px',
-                  flexDirection: 'column',
-                  alignItems: 'flex-start',
-                  justifyContent: 'center',
-                  gap: 4,
-                  textAlign: 'left',
-                  opacity: state.revealed && !isWinner ? 0.85 : 1,
-                  backgroundColor: isWinner
-                    ? 'var(--accent-subtle)'
-                    : isSelected
+              return (
+                <button
+                  key={player.id}
+                  type="button"
+                  onClick={() => handleCastVote(player.id)}
+                  className="btn"
+                  style={{
+                    minHeight: 52,
+                    minWidth: 44,
+                    width: '100%',
+                    padding: '10px 12px',
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    justifyContent: 'center',
+                    gap: 4,
+                    textAlign: 'left',
+                    backgroundColor: isSelected
                       ? 'var(--accent-subtle)'
                       : 'var(--bg-elevated)',
-                  borderColor: isWinner || isSelected
-                    ? 'var(--accent-border)'
-                    : 'var(--border-subtle)',
-                  color: 'var(--text-primary)'
-                }}
-              >
-                <div
-                  style={{
-                    width: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 6
+                    borderColor: isSelected
+                      ? 'var(--accent-border)'
+                      : 'var(--border-subtle)',
+                    color: 'var(--text-primary)'
                   }}
                 >
-                  <span
+                  <div
                     style={{
-                      fontWeight: 700,
-                      fontSize: 14,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      minWidth: 0
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6
                     }}
                   >
-                    {player.nickname}
-                  </span>
+                    <span
+                      style={{
+                        fontWeight: 700,
+                        fontSize: 14,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        minWidth: 0
+                      }}
+                    >
+                      {player.nickname}
+                    </span>
 
-                  {isWinner && (
-                    <Crown
-                      size={15}
-                      style={{ color: 'var(--champagne)', flexShrink: 0 }}
-                      aria-hidden="true"
-                    />
-                  )}
-                  {!state.revealed && isSelected && (
-                    <Check
-                      size={15}
-                      style={{ color: 'var(--accent-text)', flexShrink: 0 }}
-                      aria-hidden="true"
-                    />
-                  )}
-                </div>
+                    {isSelected && (
+                      <Check
+                        size={15}
+                        style={{ color: 'var(--accent-text)', flexShrink: 0 }}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </div>
 
-                <span
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 600,
-                    color: isWinner
-                      ? 'var(--champagne)'
-                      : playerHasVoted && !state.revealed
-                        ? 'var(--status-success-text)'
-                        : 'var(--text-muted)'
-                  }}
-                >
-                  {state.revealed
-                    ? `${votersForThisPlayer.length} phiếu${isWinner ? ' · +1 ngụm' : ''}`
-                    : isSelected
+                  <span
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: isSelected
+                        ? 'var(--accent-text)'
+                        : playerHasVoted
+                          ? 'var(--status-success-text)'
+                          : 'var(--text-muted)'
+                    }}
+                  >
+                    {isSelected
                       ? 'Bạn đã chọn'
                       : playerHasVoted
                         ? 'Đã bỏ phiếu'
                         : 'Chạm để chọn'}
-                </span>
-              </button>
-            );
-          })}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
+      ) : (
+        <div className="card stack-sm reveal-drama">
+          <div className="row-between">
+            <h3 className="font-display" style={{ fontSize: 16, fontWeight: 700 }}>
+              Kết quả bình chọn
+            </h3>
+            <span className="pill pill-champagne font-mono">{totalVotesCount} phiếu</span>
+          </div>
 
-        {/* Detailed Vote Breakdown when Revealed */}
-        {state.revealed && state.revealedVotes && (
-          <div className="stack-sm" style={{ paddingTop: 6 }}>
-            {state.winnerIds.length === 0 ? (
-              <p className="text-secondary" style={{ fontSize: 13 }}>
-                Chưa có phiếu nào được bầu ở lượt này.
-              </p>
-            ) : (
-              room.players
+          {state.winnerIds.length === 0 ? (
+            <p className="text-secondary" style={{ fontSize: 13 }}>
+              Chưa có phiếu nào được bầu ở lượt này.
+            </p>
+          ) : (
+            <div className="stack-sm">
+              {room.players
                 .filter((p) => (tallyByTarget.get(p.id)?.length ?? 0) > 0)
                 .sort(
                   (a, b) =>
@@ -328,34 +321,63 @@ export function MostLikelyView({
                 .map((target) => {
                   const voters = tallyByTarget.get(target.id) ?? [];
                   const isWin = state.winnerIds.includes(target.id);
+                  const pct =
+                    totalVotesCount > 0 ? Math.round((voters.length / totalVotesCount) * 100) : 0;
                   return (
                     <div
                       key={target.id}
-                      className="card-elevated"
-                      style={{
-                        padding: '10px 12px',
-                        borderColor: isWin ? 'var(--accent-border)' : 'var(--border-subtle)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 4
-                      }}
+                      className={`vote-row ${isWin ? 'vote-row--winner' : 'vote-row--dim'}`}
                     >
-                      <div className="row-between">
-                        <strong style={{ fontSize: 14, color: isWin ? 'var(--champagne)' : 'var(--text-primary)' }}>
-                          {target.nickname} ({voters.length} phiếu)
+                      <div className="row-between" style={{ gap: 8 }}>
+                        <strong
+                          style={{
+                            fontSize: 14,
+                            color: isWin ? 'var(--champagne)' : 'var(--text-primary)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6
+                          }}
+                        >
+                          {isWin && (
+                            <Crown size={14} style={{ color: 'var(--champagne)' }} aria-hidden="true" />
+                          )}
+                          <span>{target.nickname}</span>
                         </strong>
-                        {isWin && <span className="pill pill-accent">+1 ngụm</span>}
+                        <span
+                          className="font-mono"
+                          style={{
+                            fontSize: 13,
+                            fontWeight: 700,
+                            color: isWin ? 'var(--champagne)' : 'var(--text-secondary)'
+                          }}
+                        >
+                          {voters.length} phiếu ({pct}%)
+                        </span>
                       </div>
-                      <span style={{ fontSize: 12, color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>
+
+                      <div className="vote-track">
+                        <div
+                          className="vote-fill"
+                          style={{ width: barsReady ? `${pct}%` : '0%' }}
+                        />
+                      </div>
+
+                      <span
+                        style={{
+                          fontSize: 12,
+                          color: 'var(--text-secondary)',
+                          overflowWrap: 'anywhere'
+                        }}
+                      >
                         Người bầu: {voters.map((v) => v.nickname).join(', ')}
                       </span>
                     </div>
                   );
-                })
-            )}
-          </div>
-        )}
-      </div>
+                })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Reveal / Next Controls */}
       <div className="stack-sm">

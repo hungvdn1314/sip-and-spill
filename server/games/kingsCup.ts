@@ -135,17 +135,24 @@ function finalizeReflexRound(
       reflex.stage = 'done';
       reflex.beat = null;
       reflex.active = false;
+      if (reflex.tappedOrder[0]) {
+        ctx.recordStat?.('reflex_fastest', reflex.tappedOrder[0].playerId);
+      }
+      ctx.recordStat?.('reflex_slowest', untapped.id);
       ctx.awardGameSips(untapped.id, 1, 'chưa kịp chạm Bàn Tay Nhanh (lá 5)');
       return;
     }
   }
 
   if (connectedPlayers.length > 1 && reflex.tappedOrder.length > 0) {
+    const fastest = reflex.tappedOrder[0];
     const slowest = reflex.tappedOrder[reflex.tappedOrder.length - 1];
     reflex.loserId = slowest.playerId;
     reflex.stage = 'done';
     reflex.beat = null;
     reflex.active = false;
+    ctx.recordStat?.('reflex_fastest', fastest.playerId);
+    ctx.recordStat?.('reflex_slowest', slowest.playerId);
     ctx.awardGameSips(slowest.playerId, 1, 'chạm chậm nhất ở Bàn Tay Nhanh (lá 5)');
     return;
   }
@@ -170,7 +177,7 @@ export function handleKingsCupAction(
       return {
         ok: false,
         code: 'INVALID_ACTION',
-        message: 'Chờ hết nhịp 3-2-1 rồi mới bấm CHẠM NGAY!'
+        message: 'Chờ đèn chuyển xanh rồi mới chạm!'
       };
     }
 
@@ -344,7 +351,7 @@ export function handleKingsCupAction(
       state.reflexRound.beat = 3;
       state.reflexRound.active = false;
       privateState.reflexStartMs = Date.now();
-      ctx.addFeed('game', `${player.nickname} bấm bắt đầu Bàn Tay Nhanh (3-2-1)!`, player);
+      ctx.addFeed('game', `${player.nickname} bắt đầu Bàn Tay Nhanh!`, player);
       ctx.scheduleReflexCountdown?.();
       return { ok: true, changed: true };
     }
@@ -553,4 +560,5 @@ export function advanceKingsCupTurn(
   state.lastResolutionNote = null;
   state.round += 1;
   state.turnPlayerId = ctx.getNextTurnPlayerId(room.players, state.turnPlayerId);
+  ctx.recordStat?.('round_played');
 }

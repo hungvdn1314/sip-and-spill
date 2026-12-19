@@ -67,7 +67,10 @@ export function attachWsHub(
       return;
     }
 
-    if (baseSnapshot.activeGameId === 'undercover_spy') {
+    if (
+      baseSnapshot.activeGameId === 'undercover_spy' ||
+      baseSnapshot.activeGameId === 'paranoia'
+    ) {
       for (const client of sockets) {
         if (client.readyState !== WebSocket.OPEN) {
           continue;
@@ -96,7 +99,10 @@ export function attachWsHub(
   });
 
   const broadcastState = (room: RoomSnapshot): void => {
-    if (room.activeGameId === 'undercover_spy') {
+    if (
+      room.activeGameId === 'undercover_spy' ||
+      room.activeGameId === 'paranoia'
+    ) {
       broadcastRoomByCode(room.code);
       return;
     }
@@ -377,6 +383,64 @@ export function attachWsHub(
             sendError(ws, res.code, res.message);
             return;
           }
+          broadcastState(res.room);
+          return;
+        }
+
+        case 'party:react': {
+          const res = roomStore.partyReact(roomCode, playerId, msg.kind);
+          if (!res.ok) {
+            sendError(ws, res.code, res.message);
+            return;
+          }
+          broadcastToRoom(roomCode, {
+            type: 'party:reaction_burst',
+            reaction: res.reaction
+          });
+          broadcastState(res.room);
+          return;
+        }
+
+        case 'party:set_non_alcoholic': {
+          const res = roomStore.partySetNonAlcoholic(
+            roomCode,
+            playerId,
+            msg.nonAlcoholic
+          );
+          if (!res.ok) {
+            sendError(ws, res.code, res.message);
+            return;
+          }
+          broadcastState(res.room);
+          return;
+        }
+
+        case 'party:submit_joke': {
+          const res = roomStore.partySubmitInsideJoke(
+            roomCode,
+            playerId,
+            msg.targetGame,
+            msg.text,
+            msg.todMode
+          );
+          if (!res.ok) {
+            sendError(ws, res.code, res.message);
+            return;
+          }
+          broadcastState(res.room);
+          return;
+        }
+
+        case 'party:spin_picker': {
+          const res = roomStore.partySpinPicker(roomCode, playerId, msg.reason, msg.power);
+          if (!res.ok) {
+            sendError(ws, res.code, res.message);
+            return;
+          }
+          broadcastToRoom(roomCode, {
+            type: 'party:picker_result',
+            picker: res.picker
+          });
           broadcastState(res.room);
           return;
         }

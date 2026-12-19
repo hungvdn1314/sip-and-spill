@@ -2,13 +2,22 @@ import crypto from 'node:crypto';
 import {
   CHEERS_COOLDOWN_MS,
   GAME_CATALOG,
+  MAX_CUSTOM_PROMPT_LENGTH,
   MAX_FEED_ITEMS,
+  MAX_INSIDE_JOKES_PER_ROOM,
   MAX_NICKNAME_LENGTH,
   MAX_PLAYERS_PER_ROOM,
   MAX_SHOUT_LENGTH,
+  REACTION_COOLDOWN_MS,
+  REACTION_OPTIONS,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH
 } from '../shared/constants';
+import {
+  formatMostLikelyPrompt,
+  formatNeverHaveIEverPrompt,
+  formatTruthOrDarePrompt
+} from '../shared/formatting';
 import type { ErrorCode } from '../shared/protocol';
 import type {
   AvatarId,
@@ -17,7 +26,11 @@ import type {
   GameAction,
   GameId,
   MoodId,
+  PartyStats,
+  PickerEvent,
   Player,
+  ReactionEvent,
+  ReactionKind,
   RoomPhase,
   RoomSnapshot,
   StartGameOptions
@@ -25,7 +38,9 @@ import type {
 import {
   isValidAvatarId,
   isValidGameId,
+  isValidInsideJokeTarget,
   isValidMoodId,
+  isValidReactionKind,
   isValidRoomCode,
   normalizeRoomCode,
   validateBoundedText,
@@ -43,6 +58,7 @@ import {
   type RoomStateData
 } from './games';
 import { syncReflexStageByClock } from './games/kingsCup';
+import { projectParanoiaStateForViewer } from './games/paranoia';
 import { projectUndercoverStateForViewer } from './games/undercoverSpy';
 import {
   createDefaultPersistenceAdapter,
@@ -65,11 +81,26 @@ export interface RoomStoreOptions {
   isServerless?: boolean;
 }
 
+function createEmptyPartyStats(): PartyStats {
+  return {
+    cheersByPlayerId: {},
+    mostLikelyTargetByPlayerId: {},
+    reflexFastestByPlayerId: {},
+    reflexSlowestByPlayerId: {},
+    spyWinsByPlayerId: {},
+    roundsPlayed: 0
+  };
+}
+
 interface ServerRoomRecord extends RoomStateData {
   tokensByPlayerId: Map<string, string>;
   cheersCooldownByPlayerId: Map<string, number>;
+  reactionCooldownByPlayerId: Map<string, number>;
   lastSeenByPlayerId: Map<string, number>;
   lastCheers: CheersEvent | null;
+  lastReaction: ReactionEvent | null;
+  lastPicker: PickerEvent | null;
+  partyStats: PartyStats;
   privateState: PrivateGameState;
   hostDisconnectTimer: NodeJS.Timeout | null;
   reflexTimer: NodeJS.Timeout | null;
@@ -107,6 +138,14 @@ export type RoomUpdateResult =
 
 export type CheersResult =
   | { ok: true; cheers: CheersEvent; room: RoomSnapshot }
+  | StoreErrorResult;
+
+export type ReactionResult =
+  | { ok: true; reaction: ReactionEvent; room: RoomSnapshot }
+  | StoreErrorResult;
+
+export type PickerResult =
+  | { ok: true; picker: PickerEvent; room: RoomSnapshot }
   | StoreErrorResult;
 
 export type KickResult =
@@ -184,8 +223,14 @@ export class RoomStore {
       cheersCooldownByPlayerId: Object.fromEntries(
         record.cheersCooldownByPlayerId.entries()
       ),
+      reactionCooldownByPlayerId: Object.fromEntries(
+        record.reactionCooldownByPlayerId.entries()
+      ),
       lastSeenByPlayerId: Object.fromEntries(record.lastSeenByPlayerId.entries()),
       lastCheers: record.lastCheers ? structuredClone(record.lastCheers) : null,
+      lastReaction: record.lastReaction ? structuredClone(record.lastReaction) : null,
+      lastPicker: record.lastPicker ? structuredClone(record.lastPicker) : null,
+      partyStats: structuredClone(record.partyStats),
       emptySince: record.emptySince,
       privateState: {
         kingsCupDeck: structuredClone(record.privateState.kingsCupDeck),
@@ -199,6 +244,7 @@ export class RoomStore {
               civilianWord: record.privateState.spySecret.civilianWord,
               spyWord: record.privateState.spySecret.spyWord,
               spyPlayerIds: Array.from(record.privateState.spySecret.spyPlayerIds),
+              mrWhitePlayerId: record.privateState.spySecret.mrWhitePlayerId ?? null,
               participantIds: Array.from(
                 record.privateState.spySecret.participantIds
               ),
@@ -206,6 +252,13 @@ export class RoomStore {
               usedPairIds: Array.from(record.privateState.spySecret.usedPairIds)
             }
           : null,
+        paranoiaSecret: record.privateState.paranoiaSecret
+          ? {
+              promptText: record.privateState.paranoiaSecret.promptText,
+              usedIds: Array.from(record.privateState.paranoiaSecret.usedIds)
+            }
+          : null,
+        insideJokePool: structuredClone(record.privateState.insideJokePool),
         reflexStartMs: record.privateState.reflexStartMs ?? null,
         reflexBeatMs: this.reflexBeatMs
       }
@@ -223,6 +276,9 @@ export class RoomStore {
       }
     }
 
+    const emptyPool = createEmptyPrivateState().insideJokePool;
+    const rawPool = persisted.privateState?.insideJokePool;
+
     const privateState: PrivateGameState = {
       kingsCupDeck: structuredClone(persisted.privateState?.kingsCupDeck ?? []),
       todUsedIds: new Set(persisted.privateState?.todUsedIds ?? []),
@@ -235,11 +291,27 @@ export class RoomStore {
             civilianWord: persisted.privateState.spySecret.civilianWord,
             spyWord: persisted.privateState.spySecret.spyWord,
             spyPlayerIds: new Set(persisted.privateState.spySecret.spyPlayerIds),
+            mrWhitePlayerId: persisted.privateState.spySecret.mrWhitePlayerId ?? null,
             participantIds: new Set(persisted.privateState.spySecret.participantIds),
             votes: { ...persisted.privateState.spySecret.votes },
             usedPairIds: new Set(persisted.privateState.spySecret.usedPairIds)
           }
         : null,
+      paranoiaSecret: persisted.privateState?.paranoiaSecret
+        ? {
+            promptText: persisted.privateState.paranoiaSecret.promptText,
+            usedIds: new Set(persisted.privateState.paranoiaSecret.usedIds ?? [])
+          }
+        : null,
+      insideJokePool: {
+        most_likely: structuredClone(rawPool?.most_likely ?? emptyPool.most_likely),
+        truth_or_dare: structuredClone(
+          rawPool?.truth_or_dare ?? emptyPool.truth_or_dare
+        ),
+        never_have_i_ever: structuredClone(
+          rawPool?.never_have_i_ever ?? emptyPool.never_have_i_ever
+        )
+      },
       reflexStartMs: persisted.privateState?.reflexStartMs ?? null,
       reflexBeatMs: persisted.privateState?.reflexBeatMs ?? this.reflexBeatMs
     };
@@ -249,6 +321,9 @@ export class RoomStore {
       this.clearHostTimer(existing);
       this.clearReflexTimer(existing);
     }
+
+    const emptyStats = createEmptyPartyStats();
+    const rawStats = persisted.partyStats;
 
     return {
       code: persisted.code,
@@ -263,8 +338,32 @@ export class RoomStore {
       cheersCooldownByPlayerId: new Map(
         Object.entries(persisted.cheersCooldownByPlayerId ?? {})
       ),
+      reactionCooldownByPlayerId: new Map(
+        Object.entries(persisted.reactionCooldownByPlayerId ?? {})
+      ),
       lastSeenByPlayerId: new Map(Object.entries(persisted.lastSeenByPlayerId ?? {})),
       lastCheers: persisted.lastCheers ? structuredClone(persisted.lastCheers) : null,
+      lastReaction: persisted.lastReaction
+        ? structuredClone(persisted.lastReaction)
+        : null,
+      lastPicker: persisted.lastPicker ? structuredClone(persisted.lastPicker) : null,
+      partyStats: {
+        cheersByPlayerId: { ...(rawStats?.cheersByPlayerId ?? emptyStats.cheersByPlayerId) },
+        mostLikelyTargetByPlayerId: {
+          ...(rawStats?.mostLikelyTargetByPlayerId ?? emptyStats.mostLikelyTargetByPlayerId)
+        },
+        reflexFastestByPlayerId: {
+          ...(rawStats?.reflexFastestByPlayerId ?? emptyStats.reflexFastestByPlayerId)
+        },
+        reflexSlowestByPlayerId: {
+          ...(rawStats?.reflexSlowestByPlayerId ?? emptyStats.reflexSlowestByPlayerId)
+        },
+        spyWinsByPlayerId: { ...(rawStats?.spyWinsByPlayerId ?? emptyStats.spyWinsByPlayerId) },
+        roundsPlayed:
+          typeof rawStats?.roundsPlayed === 'number'
+            ? rawStats.roundsPlayed
+            : emptyStats.roundsPlayed
+      },
       privateState,
       hostDisconnectTimer: null,
       reflexTimer: null,
@@ -476,6 +575,8 @@ export class RoomStore {
         status: 'ok';
         room: RoomSnapshot;
         latestCheers: CheersEvent | null;
+        latestReaction: ReactionEvent | null;
+        latestPicker: PickerEvent | null;
       }
   > {
     const code = normalizeRoomCode(rawCode);
@@ -498,7 +599,9 @@ export class RoomStore {
       return {
         status: 'ok',
         room: initialPresence.room,
-        latestCheers: initialPresence.latestCheers
+        latestCheers: initialPresence.latestCheers,
+        latestReaction: initialPresence.latestReaction,
+        latestPicker: initialPresence.latestPicker
       };
     }
 
@@ -509,6 +612,8 @@ export class RoomStore {
           changed: boolean;
           room: RoomSnapshot | null;
           latestCheers: CheersEvent | null;
+          latestReaction: ReactionEvent | null;
+          latestPicker: PickerEvent | null;
         }
     >(code, () => {
       if (!this.getRoomInfo(code).exists) {
@@ -533,7 +638,9 @@ export class RoomStore {
     return {
       status: 'ok',
       room: synced.room,
-      latestCheers: synced.latestCheers
+      latestCheers: synced.latestCheers,
+      latestReaction: synced.latestReaction,
+      latestPicker: synced.latestPicker
     };
   }
 
@@ -559,15 +666,29 @@ export class RoomStore {
     changed: boolean;
     room: RoomSnapshot | null;
     latestCheers: CheersEvent | null;
+    latestReaction: ReactionEvent | null;
+    latestPicker: PickerEvent | null;
   } {
     const code = normalizeRoomCode(rawCode);
     const record = this.rooms.get(code);
     if (!record) {
-      return { changed: false, room: null, latestCheers: null };
+      return {
+        changed: false,
+        room: null,
+        latestCheers: null,
+        latestReaction: null,
+        latestPicker: null
+      };
     }
     const player = record.players.find((p) => p.id === playerId);
     if (!player) {
-      return { changed: false, room: null, latestCheers: null };
+      return {
+        changed: false,
+        room: null,
+        latestCheers: null,
+        latestReaction: null,
+        latestPicker: null
+      };
     }
 
     const now = Date.now();
@@ -616,7 +737,9 @@ export class RoomStore {
     return {
       changed,
       room: this.toSnapshot(record, playerId),
-      latestCheers: record.lastCheers
+      latestCheers: record.lastCheers,
+      latestReaction: record.lastReaction,
+      latestPicker: record.lastPicker
     };
   }
 
@@ -733,6 +856,22 @@ export class RoomStore {
       },
       clearReflexCountdown: () => {
         this.clearReflexTimer(record);
+      },
+      recordStat: (kind, pid) => {
+        if (kind === 'round_played') {
+          record.partyStats.roundsPlayed += 1;
+          return;
+        }
+        if (!pid) return;
+        const map =
+          kind === 'most_likely_target'
+            ? record.partyStats.mostLikelyTargetByPlayerId
+            : kind === 'reflex_fastest'
+              ? record.partyStats.reflexFastestByPlayerId
+              : kind === 'reflex_slowest'
+                ? record.partyStats.reflexSlowestByPlayerId
+                : record.partyStats.spyWinsByPlayerId;
+        map[pid] = (map[pid] ?? 0) + 1;
       }
     };
   }
@@ -748,7 +887,13 @@ export class RoomStore {
             record.privateState,
             viewerPlayerId
           )
-        : record.gameState;
+        : record.gameState?.gameId === 'paranoia'
+          ? projectParanoiaStateForViewer(
+              record.gameState,
+              record.privateState,
+              viewerPlayerId
+            )
+          : record.gameState;
 
     return structuredClone({
       code: record.code,
@@ -758,7 +903,13 @@ export class RoomStore {
       activeGameId: record.activeGameId,
       gameState: projectedGameState,
       feed: record.feed,
-      stateVersion: record.stateVersion
+      stateVersion: record.stateVersion,
+      insideJokeCounts: {
+        most_likely: record.privateState.insideJokePool.most_likely.length,
+        truth_or_dare: record.privateState.insideJokePool.truth_or_dare.length,
+        never_have_i_ever: record.privateState.insideJokePool.never_have_i_ever.length
+      },
+      partyStats: record.partyStats
     });
   }
 
@@ -932,8 +1083,12 @@ export class RoomStore {
       stateVersion: 1,
       tokensByPlayerId: new Map([[playerId, sessionToken]]),
       cheersCooldownByPlayerId: new Map(),
+      reactionCooldownByPlayerId: new Map(),
       lastSeenByPlayerId: new Map([[playerId, now]]),
       lastCheers: null,
+      lastReaction: null,
+      lastPicker: null,
+      partyStats: createEmptyPartyStats(),
       privateState: {
         ...createEmptyPrivateState(),
         reflexBeatMs: this.reflexBeatMs
@@ -1272,6 +1427,8 @@ export class RoomStore {
     };
 
     record.lastCheers = cheers;
+    record.partyStats.cheersByPlayerId[player.id] =
+      (record.partyStats.cheersByPlayerId[player.id] ?? 0) + 1;
     this.pushFeed(record, 'cheers', label, player);
     record.stateVersion += 1;
     this.schedulePersistIfStateful(code);
@@ -1279,6 +1436,280 @@ export class RoomStore {
     return {
       ok: true,
       cheers,
+      room: this.toSnapshot(record, playerId)
+    };
+  }
+
+  partyReact(
+    rawCode: string,
+    playerId: string,
+    kindRaw: unknown
+  ): ReactionResult {
+    const code = normalizeRoomCode(rawCode);
+    const record = this.rooms.get(code);
+    if (!record) {
+      return {
+        ok: false,
+        code: 'ROOM_NOT_FOUND',
+        message: 'Không tìm thấy phòng chơi.'
+      };
+    }
+
+    const player = record.players.find((p) => p.id === playerId);
+    if (!player) {
+      return {
+        ok: false,
+        code: 'UNAUTHORIZED',
+        message: 'Bạn không thuộc phòng này.'
+      };
+    }
+
+    if (!isValidReactionKind(kindRaw)) {
+      return {
+        ok: false,
+        code: 'INVALID_MESSAGE',
+        message: 'Biểu cảm không hợp lệ.'
+      };
+    }
+
+    const now = Date.now();
+    const prevAt = record.reactionCooldownByPlayerId.get(playerId) ?? 0;
+    if (now - prevAt < REACTION_COOLDOWN_MS) {
+      return {
+        ok: false,
+        code: 'RATE_LIMITED',
+        message: 'Đợi một chút trước khi thả cảm xúc tiếp nhé!'
+      };
+    }
+
+    record.reactionCooldownByPlayerId.set(playerId, now);
+    const label =
+      REACTION_OPTIONS.find((item) => item.id === kindRaw)?.label ?? kindRaw;
+
+    const reaction: ReactionEvent = {
+      id: this.createId('react'),
+      kind: kindRaw as ReactionKind,
+      label,
+      fromPlayerId: player.id,
+      fromNickname: player.nickname,
+      createdAt: now
+    };
+    record.lastReaction = reaction;
+    record.stateVersion += 1;
+    this.schedulePersistIfStateful(code);
+
+    return {
+      ok: true,
+      reaction,
+      room: this.toSnapshot(record, playerId)
+    };
+  }
+
+  partySetNonAlcoholic(
+    rawCode: string,
+    playerId: string,
+    nonAlcoholicRaw: unknown
+  ): RoomUpdateResult {
+    const code = normalizeRoomCode(rawCode);
+    const record = this.rooms.get(code);
+    if (!record) {
+      return {
+        ok: false,
+        code: 'ROOM_NOT_FOUND',
+        message: 'Không tìm thấy phòng chơi.'
+      };
+    }
+
+    const player = record.players.find((p) => p.id === playerId);
+    if (!player) {
+      return {
+        ok: false,
+        code: 'UNAUTHORIZED',
+        message: 'Bạn không thuộc phòng này.'
+      };
+    }
+
+    if (typeof nonAlcoholicRaw !== 'boolean') {
+      return {
+        ok: false,
+        code: 'INVALID_MESSAGE',
+        message: 'Giá trị chế độ nước ngọt không hợp lệ.'
+      };
+    }
+
+    player.nonAlcoholic = nonAlcoholicRaw;
+    this.pushFeed(
+      record,
+      'system',
+      nonAlcoholicRaw
+        ? `${player.nickname} bật chế độ Nước ngọt / Lái xe.`
+        : `${player.nickname} chuyển lại chế độ đồ uống thường.`,
+      player
+    );
+    record.stateVersion += 1;
+    this.schedulePersistIfStateful(code);
+
+    return { ok: true, room: this.toSnapshot(record, playerId) };
+  }
+
+  partySubmitInsideJoke(
+    rawCode: string,
+    playerId: string,
+    targetGameRaw: unknown,
+    textRaw: unknown,
+    todModeRaw?: unknown
+  ): RoomUpdateResult {
+    const code = normalizeRoomCode(rawCode);
+    const record = this.rooms.get(code);
+    if (!record) {
+      return {
+        ok: false,
+        code: 'ROOM_NOT_FOUND',
+        message: 'Không tìm thấy phòng chơi.'
+      };
+    }
+
+    const player = record.players.find((p) => p.id === playerId);
+    if (!player) {
+      return {
+        ok: false,
+        code: 'UNAUTHORIZED',
+        message: 'Bạn không thuộc phòng này.'
+      };
+    }
+
+    if (!isValidInsideJokeTarget(targetGameRaw)) {
+      return {
+        ok: false,
+        code: 'INVALID_MESSAGE',
+        message: 'Trò chơi nhận câu bí mật không hợp lệ.'
+      };
+    }
+
+    const validated = validateBoundedText(
+      textRaw,
+      MAX_CUSTOM_PROMPT_LENGTH,
+      'Câu hỏi bí mật'
+    );
+    if (!validated.ok) {
+      return {
+        ok: false,
+        code: 'INVALID_MESSAGE',
+        message: validated.error
+      };
+    }
+
+    const pool = record.privateState.insideJokePool;
+    const totalCount =
+      pool.most_likely.length +
+      pool.truth_or_dare.length +
+      pool.never_have_i_ever.length;
+    if (totalCount >= MAX_INSIDE_JOKES_PER_ROOM) {
+      return {
+        ok: false,
+        code: 'INVALID_ACTION',
+        message: `Hũ câu bí mật của bàn đã đạt tối đa ${MAX_INSIDE_JOKES_PER_ROOM} câu.`
+      };
+    }
+
+    if (targetGameRaw === 'most_likely') {
+      pool.most_likely.push({
+        id: this.createId('joke-ml'),
+        text: formatMostLikelyPrompt(validated.value)
+      });
+    } else if (targetGameRaw === 'never_have_i_ever') {
+      pool.never_have_i_ever.push({
+        id: this.createId('joke-nhie'),
+        text: formatNeverHaveIEverPrompt(validated.value)
+      });
+    } else {
+      const mode: 'truth' | 'dare' = todModeRaw === 'truth' ? 'truth' : 'dare';
+      pool.truth_or_dare.push({
+        id: this.createId('joke-tod'),
+        type: mode,
+        text: formatTruthOrDarePrompt(validated.value, mode)
+      });
+    }
+
+    const gameLabel =
+      targetGameRaw === 'most_likely'
+        ? 'Ai Là Người...?'
+        : targetGameRaw === 'never_have_i_ever'
+          ? 'Tôi Chưa Từng...'
+          : 'Thật Hay Thách';
+    this.pushFeed(
+      record,
+      'system',
+      `Một thành viên ẩn danh vừa thả 1 câu bí mật vào hũ "${gameLabel}".`
+    );
+    record.stateVersion += 1;
+    this.schedulePersistIfStateful(code);
+
+    return { ok: true, room: this.toSnapshot(record, playerId) };
+  }
+
+  partySpinPicker(
+    rawCode: string,
+    playerId: string,
+    reasonRaw?: unknown,
+    powerRaw?: unknown
+  ): PickerResult {
+    const code = normalizeRoomCode(rawCode);
+    const record = this.rooms.get(code);
+    if (!record) {
+      return {
+        ok: false,
+        code: 'ROOM_NOT_FOUND',
+        message: 'Không tìm thấy phòng chơi.'
+      };
+    }
+
+    const player = record.players.find((p) => p.id === playerId);
+    if (!player) {
+      return {
+        ok: false,
+        code: 'UNAUTHORIZED',
+        message: 'Bạn không thuộc phòng này.'
+      };
+    }
+
+    const connected = record.players.filter((p) => p.connected);
+    const candidates = connected.length > 0 ? connected : record.players;
+    const chosen = candidates[crypto.randomInt(0, candidates.length)] ?? player;
+    const reasonText =
+      typeof reasonRaw === 'string' && reasonRaw.trim().length > 0
+        ? reasonRaw.trim().slice(0, 60)
+        : 'Vòng quay ngẫu nhiên';
+    const powerValue =
+      typeof powerRaw === 'number' && Number.isFinite(powerRaw)
+        ? Math.max(10, Math.min(100, Math.round(powerRaw)))
+        : 50;
+
+    const picker: PickerEvent = {
+      id: this.createId('pick'),
+      triggeredByPlayerId: player.id,
+      triggeredByNickname: player.nickname,
+      chosenPlayerId: chosen.id,
+      chosenNickname: chosen.nickname,
+      reason: reasonText,
+      candidateNames: candidates.map((p) => p.nickname),
+      power: powerValue,
+      createdAt: Date.now()
+    };
+
+    record.lastPicker = picker;
+    this.pushFeed(
+      record,
+      'system',
+      `Vòng quay gọi tên ${chosen.nickname} (${reasonText})!`,
+      player
+    );
+    record.stateVersion += 1;
+    this.schedulePersistIfStateful(code);
+
+    return {
+      ok: true,
+      picker,
       room: this.toSnapshot(record, playerId)
     };
   }
@@ -1450,8 +1881,10 @@ export class RoomStore {
       this.updateEmptyTimestamp(record);
     }
     record.lastSeenByPlayerId.set(playerId, Date.now());
+    const preservedJokes = record.privateState.insideJokePool;
     record.privateState = {
       ...createEmptyPrivateState(),
+      insideJokePool: preservedJokes,
       reflexBeatMs: this.reflexBeatMs
     };
     record.activeGameId = gameIdRaw;
@@ -1497,11 +1930,13 @@ export class RoomStore {
     }
 
     this.clearReflexTimer(record);
+    const preservedJokes = record.privateState.insideJokePool;
     record.phase = 'lobby';
     record.activeGameId = null;
     record.gameState = null;
     record.privateState = {
       ...createEmptyPrivateState(),
+      insideJokePool: preservedJokes,
       reflexBeatMs: this.reflexBeatMs
     };
     this.pushFeed(
@@ -1550,8 +1985,10 @@ export class RoomStore {
     } else if (record.gameState?.gameId === 'undercover_spy') {
       const sc = record.gameState.spyCount;
       preservedOptions.spyCount = sc === 1 || sc === 2 || sc === 3 ? sc : undefined;
+      preservedOptions.includeMrWhite = record.gameState.hasMrWhite;
     } else if (record.gameState?.gameId === 'deep_talk') {
       preservedOptions.topic = record.gameState.topic;
+      preservedOptions.depth = record.gameState.depth;
     }
 
     this.clearReflexTimer(record);
@@ -1560,8 +1997,10 @@ export class RoomStore {
       this.updateEmptyTimestamp(record);
     }
     record.lastSeenByPlayerId.set(playerId, Date.now());
+    const preservedJokes = record.privateState.insideJokePool;
     record.privateState = {
       ...createEmptyPrivateState(),
+      insideJokePool: preservedJokes,
       reflexBeatMs: this.reflexBeatMs
     };
     record.phase = 'playing';

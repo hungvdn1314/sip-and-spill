@@ -37,24 +37,44 @@ function drawWordPair(privateState: PrivateGameState) {
   return { chosen, usedIds };
 }
 
+function normalizeGuessWord(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/\s+/g, ' ');
+}
+
 export function initUndercoverSpyState(
   room: RoomStateData,
   privateState: PrivateGameState,
-  requestedSpyCount?: 1 | 2 | 3
+  requestedSpyCount?: 1 | 2 | 3,
+  includeMrWhite = false
 ): UndercoverSpyState {
   // Chia bài cho toàn bộ người đang ngồi trong bàn kể cả ai tạm tắt màn hình / chuyển app
   const participants = room.players;
   const participantIds = participants.map((p) => p.id);
-  const spyCount = resolveSpyCount(participantIds.length, requestedSpyCount);
+  const hasMrWhite = Boolean(includeMrWhite && participantIds.length >= 4);
+  const maxSpiesForPool = hasMrWhite
+    ? Math.max(1, Math.floor((participantIds.length - 2) / 2))
+    : undefined;
+  let spyCount = resolveSpyCount(participantIds.length, requestedSpyCount);
+  if (maxSpiesForPool !== undefined) {
+    spyCount = Math.min(spyCount, maxSpiesForPool);
+  }
 
   const shuffledIds = shuffleArray(participantIds);
   const spyPlayerIds = new Set(shuffledIds.slice(0, spyCount));
+  const mrWhitePlayerId = hasMrWhite ? (shuffledIds[spyCount] ?? null) : null;
   const { chosen, usedIds } = drawWordPair(privateState);
 
   privateState.spySecret = {
     civilianWord: chosen.civilian,
     spyWord: chosen.spy,
     spyPlayerIds,
+    mrWhitePlayerId,
     participantIds: new Set(participantIds),
     votes: {},
     usedPairIds: usedIds
@@ -67,6 +87,9 @@ export function initUndercoverSpyState(
     turnPlayerId: firstPlayer ? firstPlayer.id : '',
     stage: 'describe',
     spyCount,
+    hasMrWhite: Boolean(mrWhitePlayerId),
+    mrWhiteGuessTargetId: null,
+    mrWhiteLastGuess: null,
     category: chosen.category,
     alivePlayerIds: participantIds,
     eliminatedPlayers: [],
@@ -100,17 +123,24 @@ export function projectUndercoverStateForViewer(
   const isSpy = Boolean(
     viewerPlayerId && secret.spyPlayerIds.has(viewerPlayerId)
   );
+  const isMrWhite = Boolean(
+    viewerPlayerId && secret.mrWhitePlayerId === viewerPlayerId
+  );
 
   if (cloned.stage === 'finished') {
     cloned.revealedSummary = {
       civilianWord: secret.civilianWord,
       spyWord: secret.spyWord,
-      spyPlayerIds: Array.from(secret.spyPlayerIds)
+      spyPlayerIds: Array.from(secret.spyPlayerIds),
+      ...(secret.mrWhitePlayerId
+        ? { mrWhitePlayerId: secret.mrWhitePlayerId }
+        : {})
     };
     cloned.mySecret = isParticipant
       ? {
-          word: isSpy ? secret.spyWord : secret.civilianWord,
-          role: isSpy ? 'spy' : 'civilian'
+          word: isMrWhite ? '' : isSpy ? secret.spyWord : secret.civilianWord,
+          role: isMrWhite ? 'mr_white' : isSpy ? 'spy' : 'civilian',
+          isMrWhite
         }
       : null;
     return cloned;
@@ -118,9 +148,9 @@ export function projectUndercoverStateForViewer(
 
   cloned.revealedSummary = null;
   cloned.mySecret = isParticipant
-    ? {
-        word: isSpy ? secret.spyWord : secret.civilianWord
-      }
+    ? isMrWhite
+      ? { word: '', isMrWhite: true }
+      : { word: isSpy ? secret.spyWord : secret.civilianWord }
     : null;
   return cloned;
 }
@@ -139,13 +169,18 @@ export function evaluateUndercoverWinCondition(
   const remainingSpies = state.alivePlayerIds.filter((id) =>
     secret.spyPlayerIds.has(id)
   );
-  const remainingCivilians = state.alivePlayerIds.filter(
-    (id) => !secret.spyPlayerIds.has(id)
+  const mrWhiteAlive = Boolean(
+    secret.mrWhitePlayerId && state.alivePlayerIds.includes(secret.mrWhitePlayerId)
   );
+  const remainingCivilians = state.alivePlayerIds.filter(
+    (id) => !secret.spyPlayerIds.has(id) && id !== secret.mrWhitePlayerId
+  );
+  const infiltratorsCount = remainingSpies.length + (mrWhiteAlive ? 1 : 0);
 
-  if (remainingSpies.length === 0) {
+  if (infiltratorsCount === 0) {
     state.winnerFaction = 'civilians';
     state.stage = 'finished';
+    ctx.recordStat?.('round_played');
     ctx.addFeed(
       'game',
       'Phe Dân Thường chiến thắng! Toàn bộ Gián Điệp đã bị tìm ra.'
@@ -155,13 +190,20 @@ export function evaluateUndercoverWinCondition(
 
   if (
     state.alivePlayerIds.length > 0 &&
-    remainingSpies.length >= remainingCivilians.length
+    infiltratorsCount >= remainingCivilians.length
   ) {
     state.winnerFaction = 'spies';
     state.stage = 'finished';
     for (const civId of remainingCivilians) {
       ctx.awardGameSips(civId, 2, 'phe Gián Điệp lật kèo thắng');
     }
+    for (const spyId of secret.spyPlayerIds) {
+      ctx.recordStat?.('spy_win', spyId);
+    }
+    if (secret.mrWhitePlayerId && mrWhiteAlive) {
+      ctx.recordStat?.('spy_win', secret.mrWhitePlayerId);
+    }
+    ctx.recordStat?.('round_played');
     ctx.addFeed(
       'game',
       'Phe Gián Điệp lật kèo thành công! Dân Thường còn lại uống +2 ngụm.'
@@ -307,9 +349,12 @@ export function handleUndercoverSpyAction(
 
       const eliminatedId = topIds[0];
       const eliminatedPlayer = room.players.find((p) => p.id === eliminatedId);
-      const role: 'civilian' | 'spy' = secret.spyPlayerIds.has(eliminatedId)
-        ? 'spy'
-        : 'civilian';
+      const isEliminatedMrWhite = secret.mrWhitePlayerId === eliminatedId;
+      const role: 'civilian' | 'spy' | 'mr_white' = isEliminatedMrWhite
+        ? 'mr_white'
+        : secret.spyPlayerIds.has(eliminatedId)
+          ? 'spy'
+          : 'civilian';
 
       const eliminatedEntry: UndercoverEliminatedPlayer = {
         playerId: eliminatedId,
@@ -322,12 +367,24 @@ export function handleUndercoverSpyAction(
       state.eliminatedPlayers.push(eliminatedEntry);
       state.lastEliminated = eliminatedEntry;
       state.lastRoundTied = false;
-      state.stage = 'reveal';
 
       if (state.turnPlayerId === eliminatedId && state.alivePlayerIds.length > 0) {
         state.turnPlayerId = state.alivePlayerIds[0];
       }
 
+      if (isEliminatedMrWhite) {
+        state.stage = 'mr_white_guess';
+        state.mrWhiteGuessTargetId = eliminatedId;
+        state.mrWhiteLastGuess = null;
+        ctx.addFeed(
+          'game',
+          `${eliminatedEntry.nickname} chính là Kẻ Trắng Tay (Mr. White)! Cơ hội cuối để đoán từ khóa Dân Thường!`,
+          player
+        );
+        return { ok: true, changed: true };
+      }
+
+      state.stage = 'reveal';
       const roleLabel = role === 'spy' ? 'Gián Điệp' : 'Dân Thường';
       ctx.awardGameSips(
         eliminatedId,
@@ -335,6 +392,66 @@ export function handleUndercoverSpyAction(
         `bị nghi ngờ & loại khỏi vòng (${roleLabel})`
       );
 
+      evaluateUndercoverWinCondition(room, state, privateState, ctx);
+      return { ok: true, changed: true };
+    }
+
+    case 'mr_white_guess': {
+      if (state.stage !== 'mr_white_guess') {
+        return {
+          ok: false,
+          code: 'INVALID_ACTION',
+          message: 'Hiện không ở lượt đoán từ khóa của Mr. White.'
+        };
+      }
+      if (player.id !== state.mrWhiteGuessTargetId && !player.isHost) {
+        return {
+          ok: false,
+          code: 'UNAUTHORIZED',
+          message: 'Chỉ Mr. White vừa bị loại (hoặc chủ bàn) mới được nhập đáp án.'
+        };
+      }
+      const rawGuess = typeof action.guess === 'string' ? action.guess.trim() : '';
+      if (!rawGuess) {
+        return {
+          ok: false,
+          code: 'INVALID_ACTION',
+          message: 'Hãy nhập từ khóa bạn đoán nhé!'
+        };
+      }
+
+      state.mrWhiteLastGuess = rawGuess;
+      const targetId = state.mrWhiteGuessTargetId ?? player.id;
+      const matched =
+        normalizeGuessWord(rawGuess) === normalizeGuessWord(secret.civilianWord);
+
+      if (matched) {
+        state.winnerFaction = 'mr_white';
+        state.stage = 'finished';
+        state.mrWhiteGuessTargetId = null;
+        const remainingCivilians = state.alivePlayerIds.filter(
+          (id) => !secret.spyPlayerIds.has(id) && id !== secret.mrWhitePlayerId
+        );
+        for (const civId of remainingCivilians) {
+          ctx.awardGameSips(civId, 2, 'Mr. White đoán trúng từ khóa lật kèo');
+        }
+        ctx.recordStat?.('spy_win', targetId);
+        ctx.recordStat?.('round_played');
+        ctx.addFeed(
+          'game',
+          `CHẤN ĐỘNG! Mr. White đoán đúng từ "${secret.civilianWord}" và lật kèo chiến thắng!`,
+          player
+        );
+        return { ok: true, changed: true };
+      }
+
+      state.stage = 'reveal';
+      state.mrWhiteGuessTargetId = null;
+      ctx.awardGameSips(
+        targetId,
+        2,
+        `Mr. White đoán trượt ("${rawGuess}")`
+      );
       evaluateUndercoverWinCondition(room, state, privateState, ctx);
       return { ok: true, changed: true };
     }
@@ -381,7 +498,8 @@ export function handleUndercoverSpyAction(
         privateState,
         (state.spyCount === 1 || state.spyCount === 2 || state.spyCount === 3
           ? state.spyCount
-          : undefined)
+          : undefined),
+        state.hasMrWhite
       );
       room.gameState = nextState;
       ctx.addFeed('game', `${player.nickname} chia từ khóa mới cho ván Gián Điệp tiếp theo!`, player);

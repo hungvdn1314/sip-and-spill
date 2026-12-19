@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
   Check,
   Crown,
   Eye,
   EyeOff,
+  Lock,
   RotateCcw,
   Shield,
   Skull,
@@ -16,6 +17,7 @@ import type {
   RoomSnapshot,
   UndercoverSpyState
 } from '../../../../shared/types';
+import { sfx } from '../../lib/soundHaptics';
 
 interface UndercoverSpyViewProps {
   state: UndercoverSpyState;
@@ -34,15 +36,44 @@ export function UndercoverSpyView({
 }: UndercoverSpyViewProps) {
   const [showSecret, setShowSecret] = useState(false);
   const [selectedVoteId, setSelectedVoteId] = useState<string | null>(null);
+  const [mrWhiteGuessInput, setMrWhiteGuessInput] = useState('');
+  const [barsReady, setBarsReady] = useState(false);
+  const pressStartAtRef = useRef<number>(0);
+  const holdHideArmedRef = useRef(false);
+  const prevStageRef = useRef(state.stage);
 
   useEffect(() => {
     setShowSecret(false);
   }, [state.round, state.stage]);
 
   useEffect(() => {
+    if (!showSecret) return;
+    const autoHide = window.setTimeout(() => {
+      setShowSecret(false);
+    }, 5000);
+    return () => window.clearTimeout(autoHide);
+  }, [showSecret]);
+
+  useEffect(() => {
     if (state.stage !== 'voting') {
       setSelectedVoteId(null);
     }
+    if (
+      (state.stage === 'reveal' || state.stage === 'finished' || state.stage === 'mr_white_guess') &&
+      prevStageRef.current !== state.stage
+    ) {
+      sfx.reveal();
+    }
+    prevStageRef.current = state.stage;
+
+    if (state.stage === 'reveal') {
+      setBarsReady(false);
+      const raf = window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => setBarsReady(true));
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+    setBarsReady(false);
   }, [state.round, state.stage]);
 
   const turnPlayer = room.players.find((p) => p.id === state.turnPlayerId) ?? null;
@@ -54,8 +85,8 @@ export function UndercoverSpyView({
   const amAlive = aliveSet.has(me.id);
   const hasVoted = state.votedPlayerIds.includes(me.id);
 
-  // Tally votes for reveal stage
   const tallyByTarget = new Map<string, Player[]>();
+  let totalVotesCount = 0;
   if (state.revealedVotes) {
     for (const [voterId, targetId] of Object.entries(state.revealedVotes)) {
       const voter = room.players.find((p) => p.id === voterId);
@@ -63,7 +94,13 @@ export function UndercoverSpyView({
       const list = tallyByTarget.get(targetId) ?? [];
       list.push(voter);
       tallyByTarget.set(targetId, list);
+      totalVotesCount += 1;
     }
+  }
+
+  let maxVotes = 0;
+  for (const list of tallyByTarget.values()) {
+    if (list.length > maxVotes) maxVotes = list.length;
   }
 
   return (
@@ -72,10 +109,11 @@ export function UndercoverSpyView({
       style={{ width: '100%', minWidth: 0 }}
       aria-label="Gián Điệp Bàn Nhậu"
     >
-      {/* Header Banner */}
+      {/* Compact Header Banner */}
       <div
         className="card stack-sm"
         style={{
+          padding: '12px 14px',
           borderColor:
             state.stage === 'finished'
               ? 'var(--accent-border)'
@@ -114,28 +152,54 @@ export function UndercoverSpyView({
         </div>
       )}
 
-      {/* Secret Word Card (Hidden by default to prevent peeking) */}
+      {/* Secret Word Card — Style 1 Symmetric Velvet Curtain Peek (Simultaneous across all phones) */}
       {state.stage !== 'finished' && (
         <div className="spy-envelope-card">
           {state.mySecret ? (
             <>
               <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
-                <span className="pill pill-accent">Từ Khóa Bí Mật Của Bạn</span>
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  Che màn hình khỏi người bên cạnh
+                <span className="pill pill-accent">
+                  {state.mySecret.isMrWhite ? 'Vai Trò Đặc Biệt' : 'Từ Khóa Bí Mật Của Bạn'}
+                </span>
+                <span className="pill pill-champagne" style={{ fontSize: 11 }}>
+                  Cả bàn mở xem đồng thời
                 </span>
               </div>
 
-              {showSecret ? (
-                <div
-                  className="card-elevated"
-                  style={{
-                    padding: '18px 14px',
-                    textAlign: 'center',
-                    borderColor: 'var(--accent-border)',
-                    backgroundColor: 'var(--accent-subtle)'
-                  }}
-                >
+              <div
+                className={`secret-stage ${showSecret ? 'secret-stage--open' : ''}`}
+                onPointerDown={() => {
+                  pressStartAtRef.current = Date.now();
+                  if (!showSecret) {
+                    holdHideArmedRef.current = true;
+                    setShowSecret(true);
+                  } else {
+                    holdHideArmedRef.current = false;
+                  }
+                }}
+                onPointerUp={() => {
+                  if (holdHideArmedRef.current && Date.now() - pressStartAtRef.current >= 260) {
+                    setShowSecret(false);
+                    holdHideArmedRef.current = false;
+                  }
+                }}
+                onPointerLeave={() => {
+                  if (holdHideArmedRef.current && Date.now() - pressStartAtRef.current >= 260) {
+                    setShowSecret(false);
+                    holdHideArmedRef.current = false;
+                  }
+                }}
+                onClick={(e) => {
+                  if (e.detail === 0 || !holdHideArmedRef.current) {
+                    setShowSecret((prev) => !prev);
+                  }
+                  holdHideArmedRef.current = false;
+                }}
+              >
+                <div className="secret-underlay">
+                  <span className="pill pill-champagne">
+                    {state.mySecret.isMrWhite ? 'KẺ TRẮNG TAY' : 'CHỈ MÌNH BẠN THẤY'}
+                  </span>
                   <div
                     className="font-display"
                     data-testid="secret-word-value"
@@ -146,39 +210,62 @@ export function UndercoverSpyView({
                       overflowWrap: 'anywhere'
                     }}
                   >
-                    {state.mySecret.word}
+                    {state.mySecret.isMrWhite
+                      ? 'BẠN LÀ MR. WHITE (TRẮNG TAY)'
+                      : state.mySecret.word}
                   </div>
+                  {state.mySecret.isMrWhite ? (
+                    <p className="text-secondary" style={{ fontSize: 12 }}>
+                      Bạn không có từ khóa! Hãy nghe mô tả của cả bàn để hòa nhập và đoán đúng từ Dân Thường nếu bị loại.
+                    </p>
+                  ) : (
+                    <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      Tự kéo rèm đóng sau 5 giây hoặc chạm để hạ rèm ngay
+                    </span>
+                  )}
                 </div>
-              ) : (
-                <div
-                  className="card-elevated"
-                  style={{
-                    padding: '16px 14px',
-                    textAlign: 'center',
-                    fontSize: 14,
-                    color: 'var(--text-secondary)'
-                  }}
-                >
-                  Chạm nút bên dưới để xem từ khóa của bạn
+
+                <div className="curtain-cover" aria-hidden="true">
+                  <div
+                    style={{
+                      width: 48,
+                      height: 48,
+                      borderRadius: 14,
+                      backgroundColor: 'var(--accent-subtle)',
+                      border: '1px solid var(--accent-border)',
+                      color: 'var(--champagne)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}
+                  >
+                    <Lock size={22} />
+                  </div>
+                  <strong className="font-display" style={{ fontSize: 18 }}>
+                    Nhấn Giữ Hoặc Chạm Để Vén Rèm
+                  </strong>
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: '30ch' }}>
+                    Mỗi máy đều tự mở từ khóa riêng cùng lúc, không phải chờ lượt.
+                  </span>
                 </div>
-              )}
+              </div>
 
               <button
                 type="button"
                 data-testid="toggle-secret-word-btn"
                 className="btn btn-secondary btn-block"
-                style={{ minHeight: 52, minWidth: 44, width: '100%' }}
+                style={{ minHeight: 48, minWidth: 44, width: '100%' }}
                 onClick={() => setShowSecret((prev) => !prev)}
               >
                 {showSecret ? (
                   <>
                     <EyeOff size={18} aria-hidden="true" />
-                    <span>Ẩn Từ Khóa</span>
+                    <span>Hạ Rèm Ẩn Từ Khóa</span>
                   </>
                 ) : (
                   <>
                     <Eye size={18} aria-hidden="true" />
-                    <span>Hiện Từ Của Tôi</span>
+                    <span>Kéo Rèm Xem Từ Khóa</span>
                   </>
                 )}
               </button>
@@ -373,7 +460,7 @@ export function UndercoverSpyView({
               }
             >
               <Eye size={18} aria-hidden="true" />
-              <span>Lật Phiếu & Chốt Kết Quả</span>
+              <span>Lật Phiếu &amp; Chốt Kết Quả</span>
             </button>
           ) : (
             <div
@@ -391,9 +478,69 @@ export function UndercoverSpyView({
         </div>
       )}
 
-      {/* Stage 3: Reveal (when match continues) */}
+      {/* Stage 2.5: Mr. White Last-Chance Guess */}
+      {state.stage === 'mr_white_guess' && (
+        <div
+          className="card stack-md reveal-drama"
+          style={{
+            borderColor: 'var(--champagne-border)',
+            backgroundColor: 'var(--accent-subtle)'
+          }}
+        >
+          <span className="pill pill-champagne" style={{ alignSelf: 'center' }}>
+            Kẻ Trắng Tay (Mr. White) Lên Tiếng!
+          </span>
+          <h2 className="font-display" style={{ fontSize: 20, fontWeight: 800, textAlign: 'center' }}>
+            {state.lastEliminated?.nickname ?? 'Mr. White'} vừa bị lộ thân phận!
+          </h2>
+          <p className="text-secondary" style={{ fontSize: 13, textAlign: 'center' }}>
+            Cơ hội cuối: đoán đúng từ khóa của Dân Thường để lật kèo chiến thắng cả bàn!
+          </p>
+
+          {me.id === state.mrWhiteGuessTargetId || isHost ? (
+            <form
+              className="stack-sm"
+              onSubmit={(e: FormEvent) => {
+                e.preventDefault();
+                const cleaned = mrWhiteGuessInput.trim();
+                if (!cleaned) return;
+                onGameAction({
+                  gameId: 'undercover_spy',
+                  type: 'mr_white_guess',
+                  guess: cleaned
+                });
+                setMrWhiteGuessInput('');
+              }}
+            >
+              <input
+                type="text"
+                className="input"
+                placeholder="Nhập từ khóa bạn đoán của Dân Thường..."
+                aria-label="Đáp án đoán từ khóa của Mr. White"
+                value={mrWhiteGuessInput}
+                onChange={(e) => setMrWhiteGuessInput(e.target.value)}
+                data-testid="mr-white-guess-input"
+              />
+              <button
+                type="submit"
+                className="btn btn-primary btn-block"
+                disabled={mrWhiteGuessInput.trim().length === 0}
+                data-testid="mr-white-guess-submit-btn"
+              >
+                Chốt Đáp Án Lật Kèo!
+              </button>
+            </form>
+          ) : (
+            <div className="card-elevated" style={{ padding: '12px', textAlign: 'center', fontSize: 13 }}>
+              Đang chờ {state.lastEliminated?.nickname ?? 'Mr. White'} đoán từ khóa Dân Thường...
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Stage 3: Reveal — Style B Winner Spotlight Bars */}
       {state.stage === 'reveal' && (
-        <div className="card stack-md">
+        <div className="card stack-md reveal-drama">
           {state.lastRoundTied ? (
             <div
               className="card-elevated"
@@ -431,7 +578,7 @@ export function UndercoverSpyView({
                 className="font-display"
                 style={{ fontSize: 18, fontWeight: 800 }}
               >
-                {state.lastEliminated.nickname} bị loại (+2 ngụm)!
+                {state.lastEliminated.nickname} bị loại khỏi vòng này!
               </div>
               <div
                 style={{
@@ -442,29 +589,48 @@ export function UndercoverSpyView({
                     state.lastEliminated.role === 'spy' ? '#86EFAC' : '#FCA5A5'
                 }}
               >
-                Thân phận: {state.lastEliminated.role === 'spy' ? 'CHÍNH LÀ GIÁN ĐIỆP!' : 'Dân Thường vô tội'}
+                Thân phận:{' '}
+                {state.lastEliminated.role === 'mr_white'
+                  ? 'MR. WHITE (Đoán trượt từ khóa)'
+                  : state.lastEliminated.role === 'spy'
+                    ? 'CHÍNH LÀ GIÁN ĐIỆP!'
+                    : 'Dân Thường vô tội'}
               </div>
             </div>
           ) : null}
 
           {state.revealedVotes && (
             <div className="stack-sm">
-              {Array.from(tallyByTarget.entries()).map(([targetId, voters]) => {
-                const target = room.players.find((p) => p.id === targetId);
-                if (!target) return null;
-                return (
-                  <div key={targetId} className="card-elevated" style={{ padding: '10px 12px' }}>
-                    <div className="row-between">
-                      <strong style={{ fontSize: 14 }}>
-                        {target.nickname} ({voters.length} phiếu)
-                      </strong>
+              {Array.from(tallyByTarget.entries())
+                .sort((a, b) => b[1].length - a[1].length)
+                .map(([targetId, voters]) => {
+                  const target = room.players.find((p) => p.id === targetId);
+                  if (!target) return null;
+                  const isTop = maxVotes > 0 && voters.length === maxVotes;
+                  const pct =
+                    totalVotesCount > 0 ? Math.round((voters.length / totalVotesCount) * 100) : 0;
+                  return (
+                    <div
+                      key={targetId}
+                      className={`vote-row ${isTop ? 'vote-row--winner' : 'vote-row--dim'}`}
+                    >
+                      <div className="row-between">
+                        <strong style={{ fontSize: 14, color: isTop ? 'var(--champagne)' : 'var(--text-primary)' }}>
+                          {target.nickname}
+                        </strong>
+                        <span className="font-mono" style={{ fontSize: 13, fontWeight: 700 }}>
+                          {voters.length} phiếu ({pct}%)
+                        </span>
+                      </div>
+                      <div className="vote-track">
+                        <div className="vote-fill" style={{ width: barsReady ? `${pct}%` : '0%' }} />
+                      </div>
+                      <span style={{ fontSize: 12, color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>
+                        Người bầu: {voters.map((v) => v.nickname).join(', ')}
+                      </span>
                     </div>
-                    <span style={{ fontSize: 12, color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>
-                      Người bầu: {voters.map((v) => v.nickname).join(', ')}
-                    </span>
-                  </div>
-                );
-              })}
+                  );
+                })}
             </div>
           )}
 
@@ -500,7 +666,7 @@ export function UndercoverSpyView({
       {/* Stage 4: Finished */}
       {state.stage === 'finished' && state.revealedSummary && (
         <div
-          className="card stack-md"
+          className="card stack-md reveal-drama"
           style={{
             borderColor: 'var(--accent-primary)',
             backgroundColor: 'var(--accent-subtle)'
@@ -529,7 +695,9 @@ export function UndercoverSpyView({
             <h2 className="font-display" style={{ fontSize: 21, fontWeight: 800 }}>
               {state.winnerFaction === 'civilians'
                 ? 'Phe Dân Thường Chiến Thắng!'
-                : 'Phe Gián Điệp Lật Kèo Thắng!'}
+                : state.winnerFaction === 'mr_white'
+                  ? 'Mr. White Đoán Trúng & Lật Kèo Thắng!'
+                  : 'Phe Gián Điệp Lật Kèo Thắng!'}
             </h2>
           </div>
 
@@ -568,6 +736,11 @@ export function UndercoverSpyView({
                   </span>
                 );
               })}
+              {state.revealedSummary.mrWhitePlayerId && (
+                <span className="pill pill-champagne">
+                  {room.players.find((p) => p.id === state.revealedSummary?.mrWhitePlayerId)?.nickname ?? 'Mr. White'} (Mr. White)
+                </span>
+              )}
             </div>
           </div>
 
@@ -614,7 +787,13 @@ export function UndercoverSpyView({
                 key={entry.playerId}
                 className={`pill ${entry.role === 'spy' ? 'pill-success' : 'pill-danger'}`}
               >
-                {entry.nickname} ({entry.role === 'spy' ? 'Gián Điệp' : 'Dân Thường'})
+                {entry.nickname} (
+                {entry.role === 'mr_white'
+                  ? 'Mr. White'
+                  : entry.role === 'spy'
+                    ? 'Gián Điệp'
+                    : 'Dân Thường'}
+                )
               </span>
             ))}
           </div>

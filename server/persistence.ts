@@ -5,7 +5,10 @@ import type {
   FeedItem,
   GameId,
   GameState,
+  PartyStats,
+  PickerEvent,
   Player,
+  ReactionEvent,
   RoomPhase
 } from '../shared/types';
 import type { PrivateCard } from './games';
@@ -24,10 +27,20 @@ export interface PersistedPrivateState {
     civilianWord: string;
     spyWord: string;
     spyPlayerIds: string[];
+    mrWhitePlayerId?: string | null;
     participantIds: string[];
     votes: Record<string, string>;
     usedPairIds: string[];
   } | null;
+  paranoiaSecret?: {
+    promptText: string;
+    usedIds: string[];
+  } | null;
+  insideJokePool?: {
+    most_likely: Array<{ id: string; text: string }>;
+    truth_or_dare: Array<{ id: string; type: 'truth' | 'dare'; text: string }>;
+    never_have_i_ever: Array<{ id: string; text: string }>;
+  };
   reflexStartMs: number | null;
   reflexBeatMs: number;
 }
@@ -43,8 +56,12 @@ export interface PersistedRoomRecord {
   stateVersion: number;
   tokensByPlayerId: Record<string, string>;
   cheersCooldownByPlayerId: Record<string, number>;
+  reactionCooldownByPlayerId?: Record<string, number>;
   lastSeenByPlayerId: Record<string, number>;
   lastCheers: CheersEvent | null;
+  lastReaction?: ReactionEvent | null;
+  lastPicker?: PickerEvent | null;
+  partyStats?: PartyStats;
   emptySince: number | null;
   privateState: PersistedPrivateState;
 }

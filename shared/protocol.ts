@@ -3,7 +3,11 @@ import type {
   CheersEvent,
   GameAction,
   GameId,
+  InsideJokeTargetGame,
   MoodId,
+  PickerEvent,
+  ReactionEvent,
+  ReactionKind,
   RoomSnapshot,
   StartGameOptions
 } from './types';
@@ -18,6 +22,15 @@ export type ClientMessage =
   | { type: 'party:shout'; message: string }
   | { type: 'party:set_mood'; mood: MoodId | null }
   | { type: 'party:add_sip'; delta: 1 | 2 }
+  | { type: 'party:react'; kind: ReactionKind }
+  | { type: 'party:set_non_alcoholic'; nonAlcoholic: boolean }
+  | {
+      type: 'party:submit_joke';
+      targetGame: InsideJokeTargetGame;
+      text: string;
+      todMode?: 'truth' | 'dare';
+    }
+  | { type: 'party:spin_picker'; reason?: string; power?: number }
   | { type: 'host:start_game'; gameId: GameId; options?: StartGameOptions }
   | { type: 'host:end_to_lobby' }
   | { type: 'host:replay_game' }
@@ -43,6 +56,8 @@ export type ServerMessage =
   | { type: 'room:welcome'; playerId: string; sessionToken: string; room: RoomSnapshot }
   | { type: 'room:state'; room: RoomSnapshot }
   | { type: 'party:cheers_burst'; cheers: CheersEvent }
+  | { type: 'party:reaction_burst'; reaction: ReactionEvent }
+  | { type: 'party:picker_result'; picker: PickerEvent }
   | { type: 'room:kicked'; reason: string }
   | { type: 'error'; code: ErrorCode; message: string }
   | { type: 'pong' };

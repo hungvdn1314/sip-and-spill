@@ -1,4 +1,4 @@
-import type { AvatarId, DeepTalkTopic, GameId, MoodId } from './types';
+import type { AvatarId, DeepTalkDepth, DeepTalkTopic, GameId, MoodId, ReactionKind } from './types';
 
 export const ROOM_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const ROOM_CODE_LENGTH = 5;
@@ -9,6 +9,8 @@ export const MAX_SHOUT_LENGTH = 140;
 export const MAX_RULE_LENGTH = 120;
 export const MAX_CUSTOM_PROMPT_LENGTH = 120;
 export const CHEERS_COOLDOWN_MS = 2000;
+export const REACTION_COOLDOWN_MS = 1500;
+export const MAX_INSIDE_JOKES_PER_ROOM = 30;
 
 export const AVATAR_OPTIONS: ReadonlyArray<{ id: AvatarId; label: string; color: string }> = [
   { id: 'crown', label: 'Chủ Tiệc', color: '#F59E0B' },
@@ -35,6 +37,20 @@ export const DEEP_TALK_TOPICS: ReadonlyArray<{ id: DeepTalkTopic; label: string 
   { id: 'love', label: 'Tình Yêu' },
   { id: 'self', label: 'Bản Thân' },
   { id: 'future', label: 'Năm Mới' }
+];
+
+export const DEEP_TALK_DEPTHS: ReadonlyArray<{ id: DeepTalkDepth; label: string }> = [
+  { id: 'all', label: 'Mọi Tầng' },
+  { id: 'warmup', label: 'Khởi Động' },
+  { id: 'deep', label: 'Sâu Lắng' },
+  { id: 'wildcard', label: 'Wildcard' }
+];
+
+export const REACTION_OPTIONS: ReadonlyArray<{ id: ReactionKind; label: string }> = [
+  { id: 'busted', label: 'Bắt lỗi!' },
+  { id: 'spicy', label: 'Căng cực' },
+  { id: 'applause', label: 'Đỉnh nóc' },
+  { id: 'laugh', label: 'Cười xỉu' }
 ];
 
 export const GAME_CATALOG: ReadonlyArray<{
@@ -82,8 +98,15 @@ export const GAME_CATALOG: ReadonlyArray<{
   {
     id: 'deep_talk',
     title: 'Tâm Sự Đêm Khuya',
-    subtitle: '105 Câu Hỏi Sâu',
-    description: 'Bộ bài lật từng lá với hơn 100 câu hỏi chia sẻ sâu theo 5 chủ đề cho cả bàn.',
+    subtitle: '120 Câu Hỏi 3 Tầng',
+    description: 'Bộ bài lật từng lá phân tầng từ Khởi Động tới Sâu Lắng & Wildcard theo 5 chủ đề.',
     badge: 'Deep Talk'
+  },
+  {
+    id: 'paranoia',
+    title: 'Thì Thầm Tò Mò',
+    subtitle: 'Tâm Lý & FOMO',
+    description: 'Đọc câu hỏi bí mật rồi chỉ đích danh một người; uống 1 ngụm để lật câu hỏi hoặc nhịn tò mò!',
+    badge: 'Bí Mật'
   }
 ];

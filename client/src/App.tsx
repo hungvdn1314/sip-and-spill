@@ -6,7 +6,8 @@ import type {
   CheersEvent,
   GameAction,
   GameId,
-  MoodId,
+  InsideJokeTargetGame,
+  PickerEvent,
   RoomSnapshot,
   StartGameOptions
 } from '../../shared/types';
@@ -18,8 +19,8 @@ import { JoinRoomModal } from './components/JoinRoomModal';
 import { LandingView } from './components/LandingView';
 import { LobbyView } from './components/LobbyView';
 import { PartyDock } from './components/PartyDock';
-import { PartyFeedDrawer } from './components/PartyFeedDrawer';
 import { PlayersDrawer } from './components/PlayersDrawer';
+import { QuickPickerOverlay } from './components/QuickPickerOverlay';
 import { ShareDrawer } from './components/ShareDrawer';
 import { TopBar } from './components/TopBar';
 import {
@@ -33,6 +34,7 @@ import {
   type SavedSession,
   updateBrowserRoomUrl
 } from './lib/session';
+import { isSoundEnabled, setSoundEnabled, sfx, unlockAudio } from './lib/soundHaptics';
 import { isInAppWebView, useRoomWakeLock } from './lib/wakeLock';
 import { wsClient, type WsStatus } from './lib/wsClient';
 
@@ -50,6 +52,7 @@ export function App() {
 
   const [nickname, setNickname] = useState(initialProfile.current.nickname);
   const [avatarId, setAvatarId] = useState<AvatarId>(initialProfile.current.avatarId);
+  const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
 
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [myPlayerId, setMyPlayerId] = useState<string | null>(null);
@@ -83,14 +86,14 @@ export function App() {
   const [dismissedWebViewTip, setDismissedWebViewTip] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const [feedOpen, setFeedOpen] = useState(false);
   const [playersOpen, setPlayersOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [hostControlsOpen, setHostControlsOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const [activeCheers, setActiveCheers] = useState<CheersEvent | null>(null);
+  const [activePicker, setActivePicker] = useState<PickerEvent | null>(null);
   const [cheersCooling, setCheersCooling] = useState(false);
-  const [lastSeenFeedId, setLastSeenFeedId] = useState<string | null>(null);
 
   const activeSessionRef = useRef<SavedSession | null>(null);
   const pendingJoinCodeRef = useRef<string | null>(null);
@@ -105,6 +108,30 @@ export function App() {
 
   const showWebViewTip = isInAppWebView() && !dismissedWebViewTip;
   useRoomWakeLock(Boolean(room && myPlayerId) && !tabPaused);
+
+  useEffect(() => {
+    const onFirstTouch = () => {
+      unlockAudio();
+    };
+    window.addEventListener('pointerdown', onFirstTouch, { once: true, passive: true });
+    window.addEventListener('keydown', onFirstTouch, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', onFirstTouch);
+      window.removeEventListener('keydown', onFirstTouch);
+    };
+  }, []);
+
+  const handleToggleSound = useCallback(() => {
+    setSoundOn((prev) => {
+      const next = !prev;
+      setSoundEnabled(next);
+      if (next) {
+        unlockAudio();
+        sfx.tap();
+      }
+      return next;
+    });
+  }, []);
 
   const showBannerError = useCallback((message: string) => {
     setBannerError(message);
@@ -149,10 +176,11 @@ export function App() {
     setTabPaused(false);
     setRoom(null);
     setMyPlayerId(null);
-    setFeedOpen(false);
     setPlayersOpen(false);
     setShareOpen(false);
     setHostControlsOpen(false);
+    setPickerOpen(false);
+    setActivePicker(null);
     setJoining(false);
     setCreating(false);
     setSavedSession(getLastSession());
@@ -207,7 +235,6 @@ export function App() {
           setSavedSession(nextSession);
           setMyPlayerId(msg.playerId);
           setRoom(msg.room);
-          setLastSeenFeedId(msg.room.feed[msg.room.feed.length - 1]?.id ?? null);
           setJoinModalOpen(false);
           setJoining(false);
           setJoinError(null);
@@ -231,6 +258,7 @@ export function App() {
         }
 
         case 'party:cheers_burst': {
+          sfx.cheers();
           setActiveCheers(msg.cheers);
           if (cheersHideTimerRef.current !== null) {
             window.clearTimeout(cheersHideTimerRef.current);
@@ -239,6 +267,16 @@ export function App() {
             setActiveCheers(null);
             cheersHideTimerRef.current = null;
           }, 2600);
+          break;
+        }
+
+        case 'party:reaction_burst': {
+          break;
+        }
+
+        case 'party:picker_result': {
+          setActivePicker(msg.picker);
+          setPickerOpen(true);
           break;
         }
 
@@ -329,10 +367,18 @@ export function App() {
   }, [resetToLanding, showBannerError, startRejoin]);
 
   useEffect(() => {
-    if (feedOpen && room) {
-      setLastSeenFeedId(room.feed[room.feed.length - 1]?.id ?? null);
+    if (typeof document === 'undefined') return;
+    if (!room || room.phase !== 'playing' || !room.gameState) {
+      document.body.dataset.vibe = 'lobby';
+      return;
     }
-  }, [feedOpen, room]);
+    const gs = room.gameState;
+    if (gs.gameId === 'truth_or_dare') {
+      document.body.dataset.vibe = gs.intensity === 'spicy' ? 'tod_spicy' : 'tod_chill';
+    } else {
+      document.body.dataset.vibe = gs.gameId;
+    }
+  }, [room]);
 
   useEffect(() => {
     if (room || !savedSession || initialUrlCode.current) return;
@@ -397,7 +443,6 @@ export function App() {
       setSavedSession(session);
       setRoom(data.room);
       setMyPlayerId(data.playerId);
-      setLastSeenFeedId(data.room.feed[data.room.feed.length - 1]?.id ?? null);
       updateBrowserRoomUrl(data.roomCode);
       setCreating(false);
       startRejoin(session);
@@ -468,18 +513,6 @@ export function App() {
     }, CHEERS_COOLDOWN_MS);
   };
 
-  const handleAddSip = (delta: 1 | 2) => {
-    wsClient.send({ type: 'party:add_sip', delta });
-  };
-
-  const handleShout = (message: string) => {
-    wsClient.send({ type: 'party:shout', message });
-  };
-
-  const handleSetMood = (mood: MoodId | null) => {
-    wsClient.send({ type: 'party:set_mood', mood });
-  };
-
   const handleStartGame = (
     gameId: GameId,
     options?: StartGameOptions
@@ -511,14 +544,30 @@ export function App() {
     wsClient.send({ type: 'host:transfer_host', targetPlayerId });
   };
 
+  const handleSubmitInsideJoke = (
+    targetGame: InsideJokeTargetGame,
+    text: string,
+    todMode?: 'truth' | 'dare'
+  ) => {
+    wsClient.send({ type: 'party:submit_joke', targetGame, text, todMode });
+  };
+
+  const handleOpenPickerModal = () => {
+    setActivePicker(null);
+    setPickerOpen(true);
+  };
+
+  const handleSpinPicker = (power: number) => {
+    wsClient.send({ type: 'party:spin_picker', power });
+  };
+
   const me = room && myPlayerId ? room.players.find((p) => p.id === myPlayerId) ?? null : null;
-  const unreadFeedCount = (() => {
-    if (!room || room.feed.length === 0) return 0;
-    if (!lastSeenFeedId) return room.feed.length;
-    const seenIdx = room.feed.findIndex((item) => item.id === lastSeenFeedId);
-    if (seenIdx === -1) return room.feed.length;
-    return Math.max(0, room.feed.length - 1 - seenIdx);
-  })();
+  const isKingsCupReflexFocus = Boolean(
+    room?.phase === 'playing' &&
+      room.gameState?.gameId === 'kings_cup' &&
+      room.gameState.reflexRound &&
+      room.gameState.currentCard?.rank === '5'
+  );
 
   return (
     <div className="app-shell">
@@ -528,6 +577,8 @@ export function App() {
           playerCount={room.players.length}
           wsStatus={wsStatus}
           isHost={me.isHost}
+          soundEnabled={soundOn}
+          onToggleSound={handleToggleSound}
           onOpenShare={() => setShareOpen(true)}
           onOpenPlayers={() => setPlayersOpen(true)}
           onOpenHostControls={() => setHostControlsOpen(true)}
@@ -535,8 +586,22 @@ export function App() {
       )}
 
       <CheersOverlay cheers={activeCheers} />
+      <QuickPickerOverlay
+        open={pickerOpen}
+        players={room?.players ?? []}
+        picker={activePicker}
+        onSpin={handleSpinPicker}
+        onClose={() => {
+          setPickerOpen(false);
+          setActivePicker(null);
+        }}
+      />
 
-      <main className={`main-stage ${room && me ? 'main-stage--in-room' : ''}`}>
+      <main
+        className={`main-stage ${room && me ? 'main-stage--in-room' : ''} ${
+          isKingsCupReflexFocus ? 'main-stage--reflex-focus' : ''
+        }`}
+      >
         {tabPaused && (activeSessionRef.current || savedSession) && (
           <div
             className="toast-banner toast-banner--info"
@@ -673,6 +738,8 @@ export function App() {
             me={me}
             isHost={me.isHost}
             onStartGame={handleStartGame}
+            onSubmitInsideJoke={handleSubmitInsideJoke}
+            onSpinPicker={handleOpenPickerModal}
             onOpenShare={() => setShareOpen(true)}
             onOpenPlayers={() => setPlayersOpen(true)}
           />
@@ -690,14 +757,10 @@ export function App() {
         )}
       </main>
 
-      {room && me && (
+      {room && me && !isKingsCupReflexFocus && (
         <PartyDock
           cheersCooling={cheersCooling}
-          unreadFeedCount={unreadFeedCount}
           onCheers={handleCheers}
-          onAddSip={() => handleAddSip(1)}
-          onOpenFeed={() => setFeedOpen(true)}
-          onOpenShare={() => setShareOpen(true)}
         />
       )}
 
@@ -725,21 +788,12 @@ export function App() {
 
       {room && me && (
         <>
-          <PartyFeedDrawer
-            open={feedOpen}
-            feed={room.feed}
-            onClose={() => setFeedOpen(false)}
-            onShout={handleShout}
-          />
-
           <PlayersDrawer
             open={playersOpen}
             players={room.players}
             me={me}
             isHost={me.isHost}
             onClose={() => setPlayersOpen(false)}
-            onSetMood={handleSetMood}
-            onAddSip={handleAddSip}
             onKickPlayer={handleKickPlayer}
             onTransferHost={handleTransferHost}
             onLeaveRoom={handleLeaveRoom}
@@ -760,6 +814,7 @@ export function App() {
             onReplayGame={handleReplayGame}
             onEndToLobby={handleEndToLobby}
             onSwitchGame={(gameId) => handleStartGame(gameId)}
+            onSpinPicker={handleOpenPickerModal}
             onOpenPlayers={() => setPlayersOpen(true)}
             onLeaveRoom={handleLeaveRoom}
           />
